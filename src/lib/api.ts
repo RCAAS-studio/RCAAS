@@ -19,13 +19,23 @@ const MULTI_HOST = !!(process.env.NEXT_PUBLIC_STUDIO_URL && process.env.NEXT_PUB
 /** Where fetch() goes. In a browser on separate hosts, the page's own host, whose /api the proxy
  *  hands to the API: the studio's session cookie then belongs to the studio's host alone. On the
  *  server, the API directly when API_INTERNAL_URL says where (no trip out through the public name). */
-const FETCH_BASE = typeof window === 'undefined'
-  ? (process.env.API_INTERNAL_URL || API_BASE).replace(/\/$/, '')
-  : MULTI_HOST ? '' : API_BASE;
-/** For server components that fetch the API themselves. */
-export const SERVER_API_URL = (process.env.API_INTERNAL_URL || API_BASE).replace(/\/$/, '');
-/** Links that need the studio's session cookie (downloads): same host as the page on separate hosts. */
-const SIGNED_IN_BASE = MULTI_HOST ? '' : API_BASE;
+const STUDIO_SAME_ORIGIN =
+  typeof window !== 'undefined' &&
+  process.env.NEXT_PUBLIC_STUDIO_URL?.replace(/\/$/, '') ===
+    window.location.origin;
+
+const FETCH_BASE =
+  typeof window === 'undefined'
+    ? (process.env.API_INTERNAL_URL || API_BASE).replace(/\/$/, '')
+    : (MULTI_HOST || STUDIO_SAME_ORIGIN)
+      ? ''
+      : API_BASE;
+
+export const SERVER_API_URL =
+  (process.env.API_INTERNAL_URL || API_BASE).replace(/\/$/, '');
+
+const SIGNED_IN_BASE =
+  MULTI_HOST || STUDIO_SAME_ORIGIN ? '' : API_BASE;
 
 /** fetch() throws a bare "Failed to fetch" for every network-level failure —
  *  server down, wrong port, CORS refusal — which tells a creator nothing.

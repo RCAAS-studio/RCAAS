@@ -1,0 +1,21 @@
+{
+  "ownerId": "6b4f99e8-6317-429c-943f-f73d30c2b6b1",
+  "members": [],
+  "staff": [],
+  "status": "in-progress",
+  "id": "basera-pool",
+  "version": 1,
+  "title": "Basera_pool",
+  "createdAt": "2026-11-20T06:56:31.564Z",
+  "kind": "hotel",
+  "features": {
+    "enquiries": true,
+    "reservations": true,
+    "website": true,
+    "report": true,
+    "activity": true
+  },
+  "theme": {
+    "font": "playfair"
+  }
+}
