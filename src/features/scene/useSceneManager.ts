@@ -4,10 +4,12 @@ import * as THREE from 'three';
 import { LCCRender } from '../../vendor/sdk/lcc-web-sdk.js';
 import { SCENE_BY_ID, metaPath, spawnFor, firstScene } from './scenes';
 import { buildLoadOptions, tuneCameraForRoom, resolveTier } from './lccConfig';
-import { persistMeasuredTier, createFpsMonitor, logTierLine } from './deviceTier';
+import { persistMeasuredTier, createQualityWatch, logTierLine } from './deviceTier';
 import { walkerCfg, scaleWalkerCfg } from './walkerConfig';
 import { withColliders } from './collision';
 import { collidersFor } from './sceneDoc';
+import { pacing } from './renderLoop';
+import type { Tier } from '../../@types/config.types';
 
 /** The SDK's per-scene renderer handle (collision, raycast, bounds — untyped,
  *  see @types/vendor.d.ts) plus our own load bookkeeping. */
@@ -79,16 +81,29 @@ const isMeshFormat = (f: string | undefined) => f === 'glb' || f === 'video360';
  * setVisible); `LCCRender.unload(renderer)` calls destroyRenderer() internally,
  * which is what actually frees GPU memory.
  */
-export function useSceneManager({ dev = false, appKey = null }: { dev?: boolean; appKey?: string | null } = {}) {
+export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
+  dev?: boolean; appKey?: string | null;
+  /** The FPS monitor measured this device too slow: show it at `next` (App.tsx lowers the Canvas's pixel ratio; nothing reloads). */
+  onDowngrade?: (next: Tier) => void;
+} = {}) {
   const { scene, camera, gl } = useThree() as { scene: THREE.Scene; camera: THREE.PerspectiveCamera; gl: THREE.WebGLRenderer };
 
   // CLAUDE.md §8.1: a GUESS, corrected by measurement. tierRef is mutable
-  // (not the resolved value straight into a const) because the FPS monitor
-  // below can downgrade it once, mid-session, and reload at the new tier.
+  // because the FPS monitor below can downgrade it once per visit. That no
+  // longer reloads the space (2026-12-01): the open space stays as it is, the
+  // Canvas draws fewer pixels at once (onDowngrade), and the next space loads
+  // at the lower tier (useEnv).
   const resolved = useRef(resolveTier()).current; // { tier, guessed, source, deviceStorageKey }
   const tierRef = useRef(resolved.tier);
-  const downgradedRef = useRef(false);
-  const fpsMonitor = useRef<ReturnType<typeof createFpsMonitor> | null>(null);
+  const onDowngradeRef = useRef(onDowngrade);
+  onDowngradeRef.current = onDowngrade;
+  const quality = useRef<ReturnType<typeof createQualityWatch> | null>(null);
+  quality.current ??= createQualityWatch((nextTier, medianFps) => {
+    console.warn(`[tier] median ${medianFps.toFixed(1)}fps on "${tierRef.current}": showing it at "${nextTier}", no reload`);
+    tierRef.current = nextTier;
+    persistMeasuredTier(resolved.deviceStorageKey, nextTier);
+    onDowngradeRef.current?.(nextTier);
+  });
 
   const current = useRef<SceneEntry | null>(null);
   const [activeId, setActiveId] = useState(firstScene);
@@ -113,6 +128,11 @@ export function useSceneManager({ dev = false, appKey = null }: { dev?: boolean;
         return;
       }
 
+      // The last space's frame-rate monitor goes with it: frames while this
+      // one streams in say nothing about the device, and only the open space
+      // may make a quality decision.
+      quality.current!.reset();
+
       // Tear down the previous scene first — one renderer at a time.
       const prev = current.current;
       if (prev?.kind === 'mesh') {
@@ -136,8 +156,8 @@ export function useSceneManager({ dev = false, appKey = null }: { dev?: boolean;
       setProgress(0);
 
       const tier = tierRef.current;
-      // The same space again is the tier monitor's reload at a lower quality
-      // (below): the visitor stays where they are (App.tsx keeps them there too).
+      // Loading the same space again (nothing does since quality changes stopped
+      // reloading, 2026-12-01) keeps the visitor where they are (App.tsx too).
       if (prev?.id !== sceneId) camera.position.set(...spawnFor(sceneId).spawn);
       tuneCameraForRoom(camera, { outdoor: !!conf.outdoor, tier });
 
@@ -174,19 +194,11 @@ export function useSceneManager({ dev = false, appKey = null }: { dev?: boolean;
         entry.unitScale = u;
 
         // CLAUDE.md §8.1: one log line every load, tier + why. Also arms the
-        // measured-downgrade monitor (sampled in the useFrame below) unless
-        // this load IS the downgrade (nothing lower than 'low' to fall to).
-        logTierLine({ tier, guessed: resolved.guessed, downgraded: downgradedRef.current, variant: tier });
-        fpsMonitor.current = createFpsMonitor({
-          tier,
-          onDowngrade: (nextTier: typeof tier, medianFps: number) => {
-            console.warn(`[tier] median ${medianFps.toFixed(1)}fps on "${tier}" — downgrading to "${nextTier}"`);
-            downgradedRef.current = true;
-            tierRef.current = nextTier;
-            persistMeasuredTier(resolved.deviceStorageKey, nextTier);
-            load(sceneId); // once — createFpsMonitor won't fire a second time
-          }
-        });
+        // measured-downgrade monitor (sampled in the useFrame below): once per
+        // visit, and only with something lower to fall to ('low' can still
+        // give up a phone's pixel budget, lccConfig canvasDpr).
+        logTierLine({ tier, guessed: resolved.guessed, downgraded: quality.current!.downgraded(), variant: tier });
+        quality.current!.arm(tier, tier !== 'low' || gl.getPixelRatio() > 1);
 
         if (dev) {
           window.__LCC = LCCRender;
@@ -278,8 +290,9 @@ export function useSceneManager({ dev = false, appKey = null }: { dev?: boolean;
   // CLAUDE.md §8.1 rule 6: verify the guess by measurement. Runs every frame,
   // but the monitor itself only checks its rolling window every ~5s and only
   // acts (downgrade, once, never upgrade) if it's stayed bad for 3 of them.
+  // Frames drawn on the idle timer (renderLoop.tsx) are slow on purpose.
   useFrame((_, dt) => {
-    fpsMonitor.current?.sample(dt);
+    if (!pacing.idle) quality.current?.sample(dt);
   });
 
   const conf = SCENE_BY_ID[activeId];

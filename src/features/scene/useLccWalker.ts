@@ -3,7 +3,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LCCRender } from '../../vendor/sdk/lcc-web-sdk.js';
 import { touch } from './mobileInput';
-import { walkerCfg, zoomOrbit, scaleFlySpeed } from './walkerConfig';
+import { walkerCfg, zoomOrbit, scaleFlySpeed, movementMode } from './walkerConfig';
+import { isTypingTarget } from './cameraInput';
 import { navMode } from './navMode';
 import { dropWaypoint, closeViewpoint, exportViewpoints } from './viewpoints';
 import { addHotspot } from './sceneDoc';
@@ -16,24 +17,9 @@ import { hotspotMove } from '../studio/hotspotMove';
 const LOOK = 0.0022; // mouse: rad per px
 const TOUCH_LOOK = 0.005; // touch drag: rad per px
 
-/**
- * True when a keystroke belongs to a text field rather than the camera.
- *
- * The listeners here are on `window`, so without this every character typed
- * anywhere in the studio also drove the walker: WASD walked, N flipped
- * walk/fly, B/H/V dropped scene objects, and `Space` was preventDefault-ed —
- * which meant a space could not be typed into any input at all.
- *
- * Guard keydown with this, never keyup: a key held down over the canvas and
- * released after focus moved into a field must still be cleared, or it stays
- * in `keys` and the visitor walks forever.
- */
-export function isTypingTarget(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
-  if (!el || typeof el.tagName !== 'string') return false;
-  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'
-    || el.tagName === 'SELECT' || el.isContentEditable;
-}
+// Lives in cameraInput.ts (no SDK import, so tests can load it); kept here
+// for the studio files that import it from the walker.
+export { isTypingTarget };
 
 /**
  * Camera controller. `walkerCfg.mode` picks one:
@@ -88,6 +74,12 @@ export function useLccWalker({
   // Last place the walker was actually standing — where a fall out of the
   // world gets undone to. A scan with gaps in its collision mesh is normal.
   const safeGround = useRef<THREE.Vector3 | null>(null);
+  // Walk mode's ground is unconfirmed: a new space (or a reload of one) whose
+  // collision mesh is still streaming in answers every probe with nothing, so
+  // gravity would drop the visitor through the floor and catchFall would then
+  // teleport them back, again and again. Until a probe finds ground under the
+  // camera, Walk holds still (2026-12-01).
+  const floor = useRef({ known: false, since: 0, next: 0, renderer: null as unknown });
 
   const pointerLockRef = useRef(pointerLock);
   pointerLockRef.current = pointerLock;
@@ -281,19 +273,26 @@ export function useLccWalker({
    * Uses capsule stepping rather than `LCCRender.raycastFromOrigin`, which
    * this used to call: that returns nothing usable on these scans, so the
    * floor-snap never actually ran.
+   *
+   * The search starts one eye height above the spawn, not 8 m (until
+   * 2026-12-01), which began above the ceiling and stood a ground-floor
+   * visitor on the floor above or on the roof. `anywhere`: with nothing under
+   * the spawn, the lowest floor near the middle of the scan. Returns whether
+   * it found ground.
    */
-  function dropToFloor(spawn: [number, number, number]) {
+  function dropToFloor(spawn: [number, number, number], anywhere = true): boolean {
     const r = rendererRef.current;
-    if (!r?.intersectsCapsule) return;
+    if (!r?.intersectsCapsule) return false;
     const shape = { eyeHeight: walkerCfg.eyeHeight, radius: walkerCfg.radius };
     const reach = 8 * walkerCfg.unitScale;
 
     // Near the spawn first, so an authored start view keeps its framing.
-    const near = findFloorBelow(r, spawn[0], spawn[2], spawn[1] + reach, spawn[1] - reach * 6, shape);
+    const near = findFloorBelow(r, spawn[0], spawn[2], spawn[1] + shape.eyeHeight, spawn[1] - reach * 6, shape);
     if (near) {
       camera.position.set(near.x, near.y, near.z);
-      return;
+      return true;
     }
+    if (!anywhere) return false;
 
     // Nothing under the spawn at all — find ground anywhere in the scan
     // rather than leaving the visitor in free fall.
@@ -305,6 +304,30 @@ export function useLccWalker({
         `[walker] nothing to stand on at the spawn — moved to ${spot.x.toFixed(1)}, ${spot.y.toFixed(1)}, ${spot.z.toFixed(1)}. Set a start view (§15).`
       );
     }
+    return !!spot;
+  }
+
+  /**
+   * Walk mode, ground not yet confirmed: look for it under the camera five
+   * times a second. Found: stand there. After FLOOR_WAIT_MS with nothing
+   * (a real gap under the spawn, or a scan with no collision there), the
+   * lowest floor near the middle of the scan, then normal gravity and
+   * catchFall. Returns whether the walker may move this frame.
+   */
+  const FLOOR_WAIT_MS = 8000;
+  function floorReady(now: number): boolean {
+    const f = floor.current;
+    if (f.known) return true;
+    if (now < f.next) return false;
+    f.next = now + 200;
+    const p = camera.position;
+    const late = now - f.since > FLOOR_WAIT_MS;
+    if (dropToFloor([p.x, p.y, p.z], late) || late) {
+      f.known = true;
+      vel.current.set(0, 0, 0);
+      safeGround.current = camera.position.clone();
+    }
+    return f.known;
   }
 
   /**
@@ -422,11 +445,17 @@ export function useLccWalker({
 
     const r = rendererRef.current;
     const hasColl = !!r?.hasCollision?.();
-    // Visitor Orbit is the walker's orbit and visitor Fly is free flight,
-    // whatever the studio's own setting says.
+    // Another space, or the same one loaded again: its ground is unconfirmed.
+    if (floor.current.renderer !== r) floor.current = { known: false, since: performance.now(), next: 0, renderer: r };
+    // Visitor Orbit is the walker's orbit and visitor Fly is free flight, and
+    // visitor Walk walks: the studio's own Movement mode never reaches the tour
+    // or Preview (walkerConfig.ts movementMode).
     const aerial = !alwaysRef.current && navMode.orbitEnabled;
     const freeFly = !alwaysRef.current && navMode.flyEnabled;
-    const mode = aerial ? 'orbit' : freeFly ? 'fly' : walkerCfg.mode === 'walk' && !hasColl ? 'fly' : walkerCfg.mode;
+    const mode = movementMode({
+      studio: alwaysRef.current, orbit: navMode.orbitEnabled, fly: navMode.flyEnabled,
+      studioMode: walkerCfg.mode, hasCollision: hasColl
+    });
 
     // Fly mode between drags: keep the camera on its orbit so the zoom and
     // reset buttons (which only change walkerCfg) show up straight away.
@@ -501,6 +530,8 @@ export function useLccWalker({
           camera.position.addScaledVector(v.wish, s * dt);
           if (jump || (freeFly && k.has('KeyE'))) camera.position.y += s * dt;
           if (k.has('KeyC') || k.has('ControlLeft') || (freeFly && k.has('KeyQ'))) camera.position.y -= s * dt;
+        } else if (!floorReady(performance.now())) {
+          vel.current.set(0, 0, 0); // ground still streaming in: hold still, don't fall
         } else {
           if (grounded.current && jump) {
             vel.current.y = 6.2 * walkerCfg.unitScale;
@@ -557,7 +588,11 @@ export function useLccWalker({
       look.current.pitch = 0;
       vel.current.set(0, 0, 0);
       grounded.current = false;
-      if (walkerCfg.mode === 'walk') dropToFloor(spawn);
+      // Visitors (tour and Preview) always stand on the floor; the studio
+      // camera only in its Walk mode. If the collision mesh hasn't streamed
+      // in yet, Walk waits for it (floorReady) instead of falling.
+      const placed = (!alwaysRef.current || walkerCfg.mode === 'walk') && dropToFloor(spawn, false);
+      floor.current = { known: placed, since: performance.now(), next: 0, renderer: rendererRef.current };
       safeGround.current = camera.position.clone();
     }
   };

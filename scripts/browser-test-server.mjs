@@ -15,6 +15,9 @@ symlinkSync(path.join(root, 'node_modules'), path.join(scratch, 'node_modules'),
 const fixture = path.join(scratch, 'src/app/browser-fixtures/studio');
 mkdirSync(fixture, { recursive: true });
 cpSync(path.join(root, 'test/browser/fixtures/StudioFixture.tsx'), path.join(fixture, 'page.tsx'));
+const viewerFixture = path.join(scratch, 'src/app/browser-fixtures/viewer');
+mkdirSync(viewerFixture, { recursive: true });
+cpSync(path.join(root, 'test/browser/fixtures/ViewerFixture.tsx'), path.join(viewerFixture, 'page.tsx'));
 writeFileSync(path.join(qa, 'browser-fixture-location.txt'), scratch);
 
 const child = spawn(process.execPath, [path.join(root, 'node_modules/next/dist/bin/next'), 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', '3471'], {

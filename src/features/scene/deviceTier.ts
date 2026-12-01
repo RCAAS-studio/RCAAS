@@ -143,9 +143,12 @@ export function persistMeasuredTier(deviceStorageKey: string | undefined, tier: 
 
 /**
  * Call `.sample(dtSeconds)` once per rendered frame after the scene is ready.
- * Fires `onDowngrade(nextTier)` at most once per session if the median frame
- * rate over a 5s window stays below FPS_FLOOR for 3 such windows running —
- * never auto-upgrades (oscillating tiers reads as a bug to a visitor).
+ * Fires `onDowngrade(nextTier)` once if the median frame rate over a 5s
+ * window stays below FPS_FLOOR for 3 such windows running — never
+ * auto-upgrades (oscillating tiers reads as a bug to a visitor). The caller
+ * arms it only when there is something lower to fall to (useSceneManager):
+ * 'low' falls to 'low', which then gives up the phone pixel budget
+ * (lccConfig canvasDpr).
  */
 export function createFpsMonitor({ tier, onDowngrade }: { tier: Tier; onDowngrade: (next: Tier, medianFps: number) => void }) {
   let samples: number[] = [];
@@ -155,7 +158,7 @@ export function createFpsMonitor({ tier, onDowngrade }: { tier: Tier; onDowngrad
 
   return {
     sample(dt: number) {
-      if (done || tier === 'low') return; // nothing lower to fall back to
+      if (done) return;
       if (dt > 0) samples.push(1 / dt);
       const now = performance.now();
       if (now - windowStart < FPS_WINDOW_MS) return;
@@ -177,6 +180,40 @@ export function createFpsMonitor({ tier, onDowngrade }: { tier: Tier; onDowngrad
         badWindows = 0;
       }
     }
+  };
+}
+
+/**
+ * The open space's quality watch: one FPS monitor at a time, for the space
+ * that is open now, and one downgrade per visit (2026-12-01). `reset()` as a
+ * space starts loading drops the last space's monitor, so frames while the
+ * next one streams in, or a monitor that outlived its space, can never make a
+ * quality decision; `arm()` once the space is ready.
+ */
+export function createQualityWatch(onDowngrade: (next: Tier, medianFps: number) => void) {
+  let monitor: ReturnType<typeof createFpsMonitor> | null = null;
+  let space = 0;
+  let downgraded = false;
+  return {
+    reset() { monitor = null; space++; },
+    /** `canDrop`: there is something lower to show (lccConfig canvasDpr). */
+    arm(tier: Tier, canDrop: boolean) {
+      monitor = null;
+      if (downgraded || !canDrop) return;
+      const mine = space;
+      monitor = createFpsMonitor({
+        tier,
+        onDowngrade: (next, median) => {
+          if (mine !== space || downgraded) return; // another space is open now
+          downgraded = true;
+          monitor = null;
+          onDowngrade(next, median);
+        }
+      });
+    },
+    sample(dt: number) { monitor?.sample(dt); },
+    armed: () => !!monitor,
+    downgraded: () => downgraded
   };
 }
 

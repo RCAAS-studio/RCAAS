@@ -8,13 +8,16 @@ import { Gizmo, useSceneTransform } from '../studio/Gizmo';
 import { ColliderBoxes } from '../studio/ColliderBoxes';
 import { HotspotGizmo } from '../studio/HotspotGizmo';
 import { transformFor, setTransform, IDENTITY } from './transform';
-import { walkerCfg } from './walkerConfig';
+import { walkerCfg, frameAround, studioOrbitStep } from './walkerConfig';
+import { createTour } from './tourSequence';
 import { clearOrbitDistance, findFloorBelow, findStandingSpot, scanOf, surfaceDistance } from './collision';
 import { useCameraDirector } from './useCameraDirector';
 import { useLccWalker } from './useLccWalker';
 import { spawnFor, setSessionSpawn, hydrateScenes, SCENE_BY_ID, firstScene, isPublicTour } from './scenes';
 import { hasWebGL2 } from './deviceTier';
-import { tierProfile, detectTier } from './lccConfig';
+import { canvasDpr, detectTier } from './lccConfig';
+import { RenderPacer, GlLostNotice } from './renderLoop';
+import type { Tier } from '../../@types/config.types';
 import { EnquiryPanel } from '../enquiry/EnquiryPanel';
 import { useVisitBeacon } from '../../lib/stats';
 import '../tour/viewer.css';
@@ -51,22 +54,23 @@ import type { Property } from '../../@types/scene.types';
 interface StageProps {
   onState: (s: ViewerState) => void;
   viewerMode: boolean;
+  onDowngrade: (next: Tier) => void;
 }
 
-function Stage({ onState, viewerMode }: StageProps) {
-  const mgr = useSceneManager({ dev: (process.env.NODE_ENV !== 'production') });
+function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
+  const mgr = useSceneManager({ dev: (process.env.NODE_ENV !== 'production'), onDowngrade });
   const { camera, gl, scene } = useThree() as { camera: THREE.PerspectiveCamera; gl: THREE.WebGLRenderer; scene: THREE.Scene };
 
   const walkerRef = useRef<ReturnType<typeof useLccWalker> | null>(null);
   const [flying, setFlying] = useState(false);
   const [vpTick, bumpVp] = useReducer((n) => n + 1, 0);
-  const seq = useRef<object | null>(null);
-  // Who to tell when the running sequence stops (the tour bar's play state).
-  const seqEnd = useRef<(() => void) | null>(null);
-  const endSeq = () => { const f = seqEnd.current; seqEnd.current = null; f?.(); };
+  // The guided tour (tourSequence.ts). Camera input ends it, also in the pause
+  // between two views, where no flight is running for the director to abort.
+  const tourRef = useRef<ReturnType<typeof createTour> | null>(null);
 
   const { play, stop } = useCameraDirector({
-    onArrive: () => walkerRef.current?.adoptCameraOrientation()
+    onArrive: () => walkerRef.current?.adoptCameraOrientation(),
+    onInput: () => tourRef.current?.cancel()
   });
 
   const walker = useLccWalker({
@@ -124,8 +128,8 @@ function Stage({ onState, viewerMode }: StageProps) {
   /** Orbit: frame the room — circle its middle at eye level. (Fly is free
    *  flight and needs no framing; it takes off from where you are.) */
   const frameAerial = useCallback(() => {
-    const pts: THREE.Vector3[] = [];
-    for (const vp of liveViewpoints(mgr.activeId)) for (const w of vp.path) pts.push(new THREE.Vector3(...w.pos));
+    const pts: [number, number, number][] = [];
+    for (const vp of liveViewpoints(mgr.activeId)) for (const w of vp.path) pts.push(w.pos);
     if (!pts.length) {
       // No tracks: the start view may still be the placeholder, anywhere at
       // all. Use the open floor nearest the middle of the scan instead — the
@@ -136,18 +140,30 @@ function Stage({ onState, viewerMode }: StageProps) {
         spot = r ? findStandingSpot(r, r.getBounds?.(), { eyeHeight: walkerCfg.eyeHeight, radius: walkerCfg.radius }) : null;
         openFloor.current.set(mgr.activeId, spot);
       }
-      pts.push(spot ? new THREE.Vector3(spot.x, spot.y, spot.z) : new THREE.Vector3(...spawnFor(mgr.activeId).spawn));
+      pts.push(spot ? [spot.x, spot.y, spot.z] : spawnFor(mgr.activeId).spawn);
     }
-    const c = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
-    const spread = Math.max(0, ...pts.map((p) => p.distanceTo(c)));
-    const u = walkerCfg.unitScale || 1;
-    walkerCfg.orbitDist = Math.max(spread * 1.1, 4 * u);
-    walkerCfg.orbitTarget = [c.x, c.y, c.z];
+    const f = frameAround(pts, walkerCfg.unitScale || 1);
+    if (!f) return; // nothing finite to circle: keep the camera where it is
+    const c = new THREE.Vector3(...f.target);
+    walkerCfg.orbitDist = f.dist;
+    walkerCfg.orbitTarget = f.target;
     camera.quaternion.setFromEuler(new THREE.Euler(-0.15, walkerRef.current?.yaw?.() ?? 0, 0, 'YXZ'));
     camera.position.copy(c).addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), -walkerCfg.orbitDist);
     camera.updateMatrixWorld();
     walkerRef.current?.adoptCameraOrientation();
   }, [camera, mgr.activeId, mgr.renderer]);
+
+  // The studio's Orbit tool (Scene pane → Movement mode) circles the space
+  // it's in, framed like the visitor's Orbit: when Orbit is chosen and when
+  // another space opens (walkerConfig.ts studioOrbitStep).
+  const studioOrbitFramed = useRef<string | null>(null);
+  useFrame(() => {
+    const s = studioOrbitStep(studioOrbitFramed.current, {
+      studio: !viewerMode, mode: walkerCfg.mode, ready: mgr.ready && !mgr.loading && !!mgr.renderer, sceneId: mgr.activeId
+    });
+    studioOrbitFramed.current = s.framed;
+    if (s.frame) frameAerial();
+  });
 
   // Enter Fly or Orbit: remember where the visitor was. Orbit then frames the
   // room; Fly takes off from right here, like an Unreal viewport. Leave both:
@@ -162,6 +178,7 @@ function Stage({ onState, viewerMode }: StageProps) {
     const from = wasAerial.current;
     wasAerial.current = aerialKind;
     if (aerialKind) {
+      tourRef.current?.cancel();
       stop();
       setFlying(false);
       if (!from) preFly.current = { p: camera.position.clone(), q: camera.quaternion.clone() };
@@ -190,34 +207,19 @@ function Stage({ onState, viewerMode }: StageProps) {
     (vp: Viewpoint) => { setFlying(true); narrate(vp); play(vp, { onDone: () => setFlying(false) }); },
     [play]
   );
+  // One tour runner for the Stage's lifetime: play and stop are stable callbacks.
+  tourRef.current ??= createTour({
+    play: (vp, onDone) => { narrate(vp); play(vp, { onDone }); },
+    stop,
+    setFlying
+  });
   const stopFly = useCallback(() => {
-    seq.current = null; stop(); setFlying(false);
+    tourRef.current?.cancel(); stop(); setFlying(false);
   }, [stop]);
 
   const playSequence = useCallback(
-    (list: Viewpoint[], { onIndex, onEnd }: { onIndex?: (i: number) => void; onEnd?: () => void } = {}) => {
-      if (!list?.length) return;
-      const token = {};
-      seq.current = token;
-      seqEnd.current = onEnd ?? null;
-      let i = 0;
-      const step = () => {
-        if (seq.current !== token) return;
-        onIndex?.(i);
-        setFlying(true);
-        narrate(list[i]);
-        play(list[i], {
-          onDone: (arrived: boolean) => {
-            if (seq.current !== token) return;
-            if (!arrived) { seq.current = null; setFlying(false); endSeq(); return; }
-            i = (i + 1) % list.length;
-            setTimeout(step, 700);
-          }
-        });
-      };
-      step();
-    },
-    [play]
+    (list: Viewpoint[], on: { onIndex?: (i: number) => void; onEnd?: () => void } = {}) => tourRef.current?.start(list, on),
+    []
   );
 
   // A day/night switch: the same place in another scan, so the view carries over.
@@ -258,13 +260,14 @@ function Stage({ onState, viewerMode }: StageProps) {
   // viewpoints mode (CLAUDE.md §6.1 — walk must never carry over from the
   // space before it, or become the default by accident). Fly is the one
   // exception: browsing floors from above (the layers rail) stays aerial.
-  // The space it last settled in: loading that same space again is the tier
-  // monitor's reload at a lower quality (useSceneManager), not a visit, so
-  // the visitor keeps their place, their mode and any flight.
+  // The space it last settled in: loading that same space again is not a
+  // visit, so the visitor keeps their place, their mode and any flight
+  // (quality changes no longer reload a space at all, 2026-12-01).
   const settledIn = useRef<string | null>(null);
   useEffect(() => {
     if (settledIn.current === mgr.activeId) return;
     if (mgr.ready) settledIn.current = mgr.activeId;
+    tourRef.current?.cancel(); // the views were the last space's
     stop();
     setFlying(false);
     const stayAerial = viewerMode && (navMode.flyEnabled || navMode.orbitEnabled);
@@ -349,7 +352,7 @@ function Stage({ onState, viewerMode }: StageProps) {
       removeViewpoint: (id) => removeSessionViewpoint(mgr.activeId, id),
       play: (vp) => playViewport(vp),
       playSequence,
-      stopSequence: () => { seq.current = null; stop(); setFlying(false); endSeq(); },
+      stopSequence: () => { tourRef.current?.cancel(); stop(); setFlying(false); },
       exportAll: () => exportViewpoints(),
       // --- hotspots ---
       addHotspot: (type) => addHotspot(mgr.activeId, camera, type, mgr.renderer),
@@ -471,6 +474,7 @@ function Stage({ onState, viewerMode }: StageProps) {
 
   return (
     <>
+      <RenderPacer busy={!mgr.ready || mgr.loading || flying || SCENE_BY_ID[mgr.activeId]?.format === 'video360'} />
       <HotspotProjector sceneId={mgr.activeId} />
       {!viewerMode && <Gizmo sceneId={mgr.activeId} />}
       {!viewerMode && <ColliderBoxes sceneId={mgr.activeId} renderer={mgr.renderer} />}
@@ -521,12 +525,18 @@ export default function App({ property }: { property?: Property } = {}) {
   // CLAUDE.md §3 constraint 5 / §8.1 rule 1: no WebGL2, no splat attempt at
   // all — checked once, synchronously, before the SDK gets anywhere near it.
   const [webgl2] = useState(() => hasWebGL2());
-  // Tier decides dpr (§8 table: 1 low, 1.25 medium, 1.5 high) — resolved
-  // once, the same cached value useSceneManager reads, so the Canvas and the
-  // loader never disagree. Never above the screen's own ratio.
-  const [tierDpr] = useState(() => Math.min(tierProfile(detectTier()).dpr, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1));
+  // Tier decides dpr (lccConfig canvasDpr: the §8 table on desktop, a pixel
+  // budget on phones and tablets), starting from the same cached tier
+  // useSceneManager loads with. A measured downgrade lowers it in place, once,
+  // with no reload. Never above the screen's own ratio.
+  const [quality, setQuality] = useState(() => ({ tier: detectTier(), dropped: false }));
+  const onDowngrade = useCallback((tier: Tier) => setQuality({ tier, dropped: true }), []);
+  const tierDpr = useMemo(() => typeof window === 'undefined' ? 1 : canvasDpr({
+    ...quality, deviceDpr: window.devicePixelRatio || 1, cssWidth: window.innerWidth, cssHeight: window.innerHeight, touch: isTouch
+  }), [quality, isTouch]);
   // The visitor's HD toggle drops to 1× for weak devices or a hot laptop.
   const dpr = useUiConfig().hd === false ? 1 : tierDpr;
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
 
   useEffect(() => { touch.enabled = isTouch; }, [isTouch]);
 
@@ -567,7 +577,9 @@ export default function App({ property }: { property?: Property } = {}) {
   return (
     <div className="app-root" data-preview={editing && previewing ? '' : undefined}>
       <Canvas
-        frameloop="always"
+        // renderLoop.tsx RenderPacer draws every frame while anything moves, fewer when idle
+        frameloop="demand"
+        onCreated={({ gl }) => setCanvasEl(gl.domElement)}
         gl={{
           antialias: false,
           // SDK assumes plain WebGLRenderer defaults; ACES washes the splats out.
@@ -578,8 +590,9 @@ export default function App({ property }: { property?: Property } = {}) {
         dpr={dpr}
         camera={{ fov: 60, near: 0.25, far: 300, position: [0, 1.7, 3] }}
       >
-        <Stage onState={onState} viewerMode={viewerMode} />
+        <Stage onState={onState} viewerMode={viewerMode} onDowngrade={onDowngrade} />
       </Canvas>
+      <GlLostNotice canvas={canvasEl} studio={editing && !previewing} />
 
       {viewerMode && (
         <Viewer
@@ -593,12 +606,13 @@ export default function App({ property }: { property?: Property } = {}) {
       {editing && !previewing && (
         <EditorShell state={state} property={property} onPreview={() => {
           unlockAudio(); // the Preview click is this path's gesture — there is no enter gate
+          resetNavMode(); // Preview opens as the tour does, in Viewpoints
           setPreviewing(true);
         }} />
       )}
 
       {editing && previewing && (
-        <button className="pv-exit" onClick={() => setPreviewing(false)}>✕ Exit preview</button>
+        <button className="pv-exit" onClick={() => { resetNavMode(); setPreviewing(false); }}>✕ Exit preview</button>
       )}
     </div>
   );

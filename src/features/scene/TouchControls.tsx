@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { touch } from './mobileInput';
-import { walkerCfg } from './walkerConfig';
 import { useT } from '../../lib/i18n';
 
 /**
@@ -26,8 +25,25 @@ export function TouchControls({ visible }: { visible: boolean }) {
   const [knob, setKnob] = useState<Knob | null>(null);
   const [run, setRun] = useState(false);
 
+  // Let go of the stick: no direction, no pointer, no knob. On release,
+  // cancel, lost capture, unmount, and whenever the controls hide.
+  const release = useCallback(() => {
+    idRef.current = null;
+    originRef.current = null;
+    setKnob(null);
+    touch.move.x = 0;
+    touch.move.y = 0;
+    touch.jump = false;
+  }, []);
+
   useEffect(() => { touch.run = run; }, [run]);
-  useEffect(() => () => { touch.move.x = 0; touch.move.y = 0; touch.run = false; }, []);
+  useEffect(() => () => { release(); touch.run = false; }, [release]);
+  // Hidden (a flight, the arrival glide, a reload) while a thumb was on the
+  // stick: the zone leaves the page with the pointer still captured, so its
+  // pointerup never comes. Without this the last direction stayed in `touch`
+  // and the camera walked on by itself once the controls were back, and the
+  // stick ignored new touches (2026-12-01). Shown again, it starts neutral.
+  useEffect(() => { if (!visible) release(); }, [visible, release]);
 
   const apply = useCallback((dx: number, dy: number) => {
     const len = Math.hypot(dx, dy) || 1;
@@ -51,14 +67,10 @@ export function TouchControls({ visible }: { visible: boolean }) {
   };
   const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== idRef.current) return;
-    idRef.current = null;
-    setKnob(null);
-    touch.move.x = 0;
-    touch.move.y = 0;
+    release();
   };
 
   if (!visible) return null;
-  const orbit = walkerCfg.mode === 'orbit';
 
   return (
     <div className="tc">
@@ -85,13 +97,13 @@ export function TouchControls({ visible }: { visible: boolean }) {
           className={`tc-b ${run ? 'on' : ''}`}
           onPointerDown={(e) => { e.preventDefault(); setRun((v) => !v); }}
         >
-          {orbit ? t('Dolly') : t('Run')}
+          {t('Run')}
         </button>
         <button
           className="tc-b tc-b-jump"
           onPointerDown={(e) => { e.preventDefault(); touch.jump = true; }}
         >
-          {orbit ? '＋' : t('Jump')}
+          {t('Jump')}
         </button>
       </div>
     </div>

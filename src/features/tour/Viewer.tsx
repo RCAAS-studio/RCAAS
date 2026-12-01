@@ -20,6 +20,7 @@ import { setMuted, unlockAudio, useSound } from '../../lib/audio';
 import { countHotspot, countIntent, type Intent } from '../../lib/stats';
 import { FloorMap } from './FloorMap';
 import { TouchControls } from '../scene/TouchControls';
+import { pointerPick, letGoAfterPick } from '../scene/cameraInput';
 import { HotspotMarkers, HotspotPanel } from '../hotspots/HotspotMarkers';
 import { hotspotsFor } from '../scene/sceneDoc';
 import { EnquiryPanel } from '../enquiry/EnquiryPanel';
@@ -262,7 +263,8 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
                 <button className="vw-sheet-x" onClick={() => setSheet(null)} aria-label={t('Close')}>✕</button>
                 <h2>{t('Reserve a table')}</h2>
                 {placeList && (
-                  <select className="vw-place-pick" value={place.outlet ?? ''} aria-label={t('Place')} onChange={(e) => pickPlace(e.target.value)}>
+                  <select className="vw-place-pick" value={place.outlet ?? ''} aria-label={t('Place')} {...pointerPick}
+                    onChange={(e) => { pickPlace(e.target.value); letGoAfterPick(e.currentTarget); }}>
                     {placeList.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </select>
                 )}
@@ -588,7 +590,8 @@ function TopChrome({ state, showBrand, brand, hd, canExit, panel, setPanel, book
 function LangPicker({ className }: { className: string }) {
   const t = useT();
   return (
-    <select className={`vw-lang ${className}`} value={t.lang} onChange={(e) => setLang(e.target.value as Lang)}
+    <select className={`vw-lang ${className}`} value={t.lang} {...pointerPick}
+      onChange={(e) => { setLang(e.target.value as Lang); letGoAfterPick(e.currentTarget); }}
       aria-label={t('Language')} title={t('Language')}>
       {LANGS.map(([l, name]) => <option key={l} value={l} lang={l}>{name}</option>)}
     </select>
@@ -873,8 +876,8 @@ function PlacePicker({ state }: { state: ViewerState }) {
   return (
     <span className="vw-places" aria-label={t('Where you are')}>
       {map.length > 1 && (
-        <select value={b.name} aria-label={t('Building')} disabled={state.loading}
-          onChange={(e) => go(map.find((x) => x.name === e.target.value)?.floors[0]?.spaces[0])}>
+        <select value={b.name} aria-label={t('Building')} disabled={state.loading} {...pointerPick}
+          onChange={(e) => { go(map.find((x) => x.name === e.target.value)?.floors[0]?.spaces[0]); letGoAfterPick(e.currentTarget); }}>
           {map.map((x) => <option key={x.name} value={x.name}>{x.name || t('Other spaces')}</option>)}
         </select>
       )}

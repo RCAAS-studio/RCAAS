@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { isTypingTarget } from './useLccWalker';
+import { isCameraInput } from './cameraInput';
 import type { Viewpoint } from '../../@types/viewpoint.types';
 
 /**
@@ -18,7 +18,9 @@ import type { Viewpoint } from '../../@types/viewpoint.types';
  * single mandatory LCCRender.update() per frame.
  *
  * The flight is interruptible: any key / pointer / touch input aborts it and
- * returns to free-look from wherever the camera currently is.
+ * returns to free-look from wherever the camera currently is. `onInput` hears
+ * the same input whether or not a flight is running, so the guided tour can
+ * end in the pause between two views as well (tourSequence.ts).
  */
 const smootherstep = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -46,7 +48,7 @@ interface FlightAnim {
   onDone?: (arrived: boolean) => void;
 }
 
-export function useCameraDirector({ onArrive }: { onArrive?: () => void } = {}) {
+export function useCameraDirector({ onArrive, onInput }: { onArrive?: () => void; onInput?: () => void } = {}) {
   const { camera } = useThree() as { camera: THREE.PerspectiveCamera };
 
   const flying = useRef(false);
@@ -55,6 +57,8 @@ export function useCameraDirector({ onArrive }: { onArrive?: () => void } = {}) 
   const scratchQ = useRef(new THREE.Quaternion()).current;
   const onArriveRef = useRef(onArrive);
   onArriveRef.current = onArrive;
+  const onInputRef = useRef(onInput);
+  onInputRef.current = onInput;
 
   const finish = useCallback(
     (arrived: boolean) => {
@@ -119,23 +123,24 @@ export function useCameraDirector({ onArrive }: { onArrive?: () => void } = {}) 
     [camera, scratchM]
   );
 
-  // Abort on any manual input while a flight is running.
+  // Abort on any manual camera input (cameraInput.ts): a key not typed into a
+  // field, or a press, wheel or touch on the 3D view itself. §6.2's "any
+  // visitor input interrupts the track" means camera input: typing a name into
+  // a studio field must not kill a flight mid-word, nor Pause's own pointerdown
+  // end the tour so that its click restarts it.
   useEffect(() => {
-    // Only a press on the 3D view itself: a tap on a button (Pause, sound, the
-    // enquiry CTA) is not camera input, and aborting on it made Pause's own
-    // pointerdown end the tour so its click restarted it.
-    const abort = (e: Event) => { if (e.target instanceof HTMLCanvasElement) stop(); };
-    // §6.2's "any visitor input interrupts the track" means camera input.
-    // Typing a name into a studio field is not that, and killing the flight
-    // mid-word would make the timeline unusable while authoring.
-    const abortOnKey = (e: KeyboardEvent) => { if (!isTypingTarget(e.target)) stop(); };
+    const abort = (e: Event) => {
+      if (!isCameraInput(e)) return;
+      stop();
+      onInputRef.current?.();
+    };
     const opts = { passive: true };
-    window.addEventListener('keydown', abortOnKey);
+    window.addEventListener('keydown', abort);
     window.addEventListener('pointerdown', abort, opts);
     window.addEventListener('wheel', abort, opts);
     window.addEventListener('touchstart', abort, opts);
     return () => {
-      window.removeEventListener('keydown', abortOnKey);
+      window.removeEventListener('keydown', abort);
       window.removeEventListener('pointerdown', abort);
       window.removeEventListener('wheel', abort);
       window.removeEventListener('touchstart', abort);

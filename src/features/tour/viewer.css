@@ -428,6 +428,12 @@
 }
 .vw-failed h2 { margin: 0 0 8px; font: 400 24px/1.2 var(--serif, Georgia, serif); color: #fff; }
 .vw-failed p { margin: 0; font: 400 13.5px/1.55 var(--sans); color: rgba(246, 241, 231, 0.72); }
+/* The GPU dropped the 3D view (renderLoop.tsx GlLostNotice): above the chrome, with a way back. */
+.vw-gl-lost { z-index: 60; }
+.vw-gl-reload {
+  margin-top: 16px; min-height: 44px; padding: 0 22px; border: 0; border-radius: 999px; cursor: pointer;
+  font: 500 14px/1 var(--sans); color: #111; background: #fff;
+}
 
 /* Under the mode dial, top centre. */
 .vw-hint {

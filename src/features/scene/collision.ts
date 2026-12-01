@@ -51,12 +51,28 @@ export function isClear(r: SceneRenderer, x: number, y: number, z: number, s: Wa
   return !h?.hit;
 }
 
+/** True when a body with its eye at (x, y, z) stands on something: clear
+ *  itself, and pushed up (not sideways or down) once sunk a few centimetres.
+ *  A push-out under a ceiling or beside a wall leaves a body in mid-air,
+ *  which the walker's gravity would then drop. */
+export function standsOn(r: SceneRenderer, x: number, y: number, z: number, s: WalkerShape): boolean {
+  if (!isClear(r, x, y, z, s)) return false;
+  const sink = s.radius * 0.15;
+  const h = probe(r, x, y - sink, z, s);
+  return !!(h?.hit && h.delta && h.delta.y > sink * 0.25);
+}
+
 /**
- * Steps a body capsule down from `fromY` looking for the first solid thing
- * under (x, z), and returns the eye height it settles at — or null if there
- * is simply nothing below, which is the case that drops a visitor out of the
+ * Steps a body capsule down from `fromY` looking for solid ground under
+ * (x, z), and returns the eye height it stands at — or null if there is
+ * simply nothing below, which is the case that drops a visitor out of the
  * world. Stepping (rather than one long query) is what keeps a thin floor
- * from being missed between samples.
+ * from being missed between samples; a step no longer than the body's radius
+ * means the first touch never sinks the body's foot past a floor, so the
+ * push-out is up through it, not down. A ceiling or a wall in the way is
+ * stepped past (standsOn). `lowest` keeps going and returns the lowest
+ * floor in the column: the room under a scanned roof, the ground floor of a
+ * building (2026-12-01: it returned the first, the roof).
  */
 export function findFloorBelow(
   r: SceneRenderer,
@@ -64,10 +80,12 @@ export function findFloorBelow(
   z: number,
   fromY: number,
   toY: number,
-  s: WalkerShape
+  s: WalkerShape,
+  { lowest = false }: { lowest?: boolean } = {}
 ): { x: number; y: number; z: number } | null {
   if (!r?.intersectsCapsule || !(fromY > toY)) return null;
-  const step = Math.max(s.eyeHeight * 0.5, (fromY - toY) / 400);
+  const step = Math.max(Math.min(s.eyeHeight * 0.5, s.radius), (fromY - toY) / 400);
+  let found: { x: number; y: number; z: number } | null = null;
   for (let y = fromY; y > toY; y -= step) {
     const h = probe(r, x, y, z, s);
     if (h?.hit && h.delta) {
@@ -75,16 +93,20 @@ export function findFloorBelow(
       // returning only `y` would drop the body back into the wall it was
       // just pushed clear of.
       const at = { x: x + h.delta.x, y: y + h.delta.y, z: z + h.delta.z };
-      if (isClear(r, at.x, at.y, at.z, s)) return at;
+      if (standsOn(r, at.x, at.y, at.z, s)) {
+        if (!lowest) return at;
+        found = at;
+      }
     }
   }
-  return null;
+  return found;
 }
 
 /**
  * Looks for somewhere a visitor can actually stand, for a scene whose authored
  * spawn has no ground under it at all. Samples a ring-out grid so the result
- * is the open floor nearest the middle of the scan rather than a far corner.
+ * is the open floor nearest the middle of the scan rather than a far corner,
+ * and in each column the lowest floor, never a scanned roof above it.
  */
 export function findStandingSpot(
   r: SceneRenderer,
@@ -107,7 +129,7 @@ export function findStandingSpot(
         if (ring > 0 && Math.abs(ix) !== ring && Math.abs(iz) !== ring) continue;
         const x = cx + (ix / (STEPS * 2)) * spanX;
         const z = cz + (iz / (STEPS * 2)) * spanZ;
-        const at = findFloorBelow(r, x, z, top, bottom, s);
+        const at = findFloorBelow(r, x, z, top, bottom, s, { lowest: true });
         if (at) return at;
       }
     }
