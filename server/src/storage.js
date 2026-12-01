@@ -23,6 +23,7 @@ import path from 'path';
 import { pipeline } from 'stream/promises';
 import { DATA_DIR } from './dataDir.js';
 import { createS3Driver } from './storage-s3.js';
+import { assetRecord } from './assetCatalog.js';
 
 // NAS masters/processing stay elsewhere; this is published derivatives only.
 const ASSET_DIR = process.env.ASSET_DIR
@@ -122,7 +123,19 @@ const local = {
 
 /* ------------------------------------------------------------- the seam */
 
-const driver = process.env.ASSET_DRIVER === 's3' ? createS3Driver(process.env) : local;
+/** The bucket folder an asset's project owns (assetCatalog `storagePrefix`), or null for the
+ *  legacy layout. An unfinished upload can still be given its project (the New project dialog
+ *  finalizes into the project it just made), so only a finished asset's answer is cached. */
+const folders = new Map();
+async function folderOf(assetId) {
+  if (folders.has(assetId)) return folders.get(assetId);
+  const record = await assetRecord(assetId);
+  if (record?.status === 'ready') folders.set(assetId, record.storagePrefix ?? null);
+  return record?.storagePrefix ?? null;
+}
+
+// The local driver keeps <ASSET_DIR>/<assetId>/ for every asset, as before.
+const driver = process.env.ASSET_DRIVER === 's3' ? createS3Driver(process.env, { folderOf }) : local;
 export const DRIVER = driver.name;
 
 // async throughout, so a refused path is a rejected promise like any other failure

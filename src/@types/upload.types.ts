@@ -7,6 +7,8 @@ export interface StagedFile {
 export interface UploadProgress {
   bytesSent: number;
   bytesTotal: number;
+  /** 'processing': every byte is on the server, which is checking and storing it. */
+  phase?: 'uploading' | 'processing';
 }
 
 /** What POST /api/assets/:id/finalize returns (CLAUDE.md §7.1 step 2).

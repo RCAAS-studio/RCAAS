@@ -7,9 +7,11 @@
  * of 3, so paging is exercised too.
  */
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { signV4 } from '../src/storage-s3.js';
 
-export async function startFakeS3({ bucket, accessKeyId, secretAccessKey, pageSize = 3, failRequest = () => false }) {
+/** `holdRequest(method, key)`: awaited before a request is answered, to keep an upload "in flight". */
+export async function startFakeS3({ bucket, accessKeyId, secretAccessKey, pageSize = 3, failRequest = () => false, holdRequest = async () => {} }) {
   const objects = new Map(); // key -> { body: Buffer, type }
   const stats = { requests: 0, badSignatures: 0 };
 
@@ -42,6 +44,7 @@ export async function startFakeS3({ bucket, accessKeyId, secretAccessKey, pageSi
     const parts = rawPath.split('/').filter(Boolean).map(decodeURIComponent);
     if (parts[0] !== bucket) return error(res, 404, 'NoSuchBucket');
     const key = parts.slice(1).join('/');
+    await holdRequest(req.method, key);
     if (failRequest(req.method, key)) return error(res, 503, 'ServiceUnavailable');
 
     if (!key && req.method === 'GET' && query['list-type'] === '2') {
@@ -63,7 +66,7 @@ export async function startFakeS3({ bucket, accessKeyId, secretAccessKey, pageSi
 
     const obj = objects.get(key);
     if (!obj) return req.method === 'HEAD' ? res.writeHead(404).end() : error(res, 404, 'NoSuchKey');
-    if (req.method === 'HEAD') return res.writeHead(200, { 'Content-Length': obj.body.length, 'Content-Type': obj.type }).end();
+    if (req.method === 'HEAD') return res.writeHead(200, { 'Content-Length': obj.body.length, 'Content-Type': obj.type, ETag: `"${createHash('md5').update(obj.body).digest('hex')}"` }).end();
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
     if (range) {
       const from = Number(range[1]);

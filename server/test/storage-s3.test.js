@@ -131,7 +131,7 @@ test('npm run assets:push copies this PC’s uploads into the bucket, and skips 
   const run = (...args) => new Promise((resolve) => {
     execFile(process.execPath, ['scripts/push-assets.js', ...args], {
       cwd: path.resolve(import.meta.dirname, '..'), encoding: 'utf8',
-      env: { ...process.env, ASSET_DIR: local, ASSET_DRIVER: '' }
+      env: { ...process.env, ASSET_DIR: local, ASSET_DRIVER: '', DATA_DIR: path.join(TMP, 'pc-data') }
     }, (err, stdout, stderr) => resolve({ status: err ? err.code ?? 1 : 0, stdout, stderr }));
   });
   const dry = await run('--dry-run');
@@ -142,5 +142,18 @@ test('npm run assets:push copies this PC’s uploads into the bucket, and skips 
   assert.match(first.stdout, /Sent 2 file\(s\)/);
   assert.equal((await storage.readAll('ast_pc', 'meta.lcc2')).toString(), 'on this PC only');
   assert.match((await run()).stdout, /Sent 0 file\(s\).*2 already there/s, 'a second run only sends what is new');
+  // a project's asset goes to its folder, the key the API reads (storage.js folderOf), not the legacy one
+  mkdirSync(path.join(local, 'ast_proj'), { recursive: true });
+  writeFileSync(path.join(local, 'ast_proj', 'meta.lcc2'), 'project scan');
+  mkdirSync(path.join(TMP, 'pc-data', 'asset-records'), { recursive: true });
+  writeFileSync(path.join(TMP, 'pc-data', 'asset-records', 'ast_proj.json'),
+    JSON.stringify({ version: 1, assetId: 'ast_proj', ownerId: null, storagePrefix: 'hotel-a', status: 'ready' }));
+  assert.match((await run()).stdout, /ast_proj \(hotel-a\/\): sent 1/);
+  assert.equal(s3.objects.get('hotel-a/assets/ast_proj/meta.lcc2')?.body.toString(), 'project scan');
+  assert.ok(![...s3.objects.keys()].some((k) => k.endsWith('ast_proj/meta.lcc2') && !k.startsWith('hotel-a/')), 'nothing at the legacy key');
+  // the same size with other contents is sent again (MD5 against the ETag), not skipped
+  writeFileSync(path.join(local, 'ast_pc', 'meta.lcc2'), 'ON THIS PC ONLY');
+  assert.match((await run()).stdout, /Sent 1 file\(s\)/);
+  assert.equal((await storage.readAll('ast_pc', 'meta.lcc2')).toString(), 'ON THIS PC ONLY');
   assert.equal(s3.stats.badSignatures, 0);
 });

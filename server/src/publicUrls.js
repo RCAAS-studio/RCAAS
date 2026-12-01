@@ -14,7 +14,7 @@ const sitesDomain = () => trim(process.env.SITES_DOMAIN).toLowerCase().replace(/
 const multi = () => !!(trim(process.env.STUDIO_URL) && trim(process.env.TOURS_URL) && sitesDomain());
 
 /** A page on the studio (sign-in, reset links). */
-export const studioLink = (path) => `${multi() ? trim(process.env.STUDIO_URL) : mainUrl()}${path}`;
+export const studioLink = (path) => `${trim(process.env.STUDIO_URL) || mainUrl()}${path}`;
 
 /** One space in a project's tours. */
 export const tourLink = (project, space) =>

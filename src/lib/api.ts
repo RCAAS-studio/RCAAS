@@ -20,9 +20,9 @@ const MULTI_HOST = !!(process.env.NEXT_PUBLIC_STUDIO_URL && process.env.NEXT_PUB
  *  hands to the API: the studio's session cookie then belongs to the studio's host alone. On the
  *  server, the API directly when API_INTERNAL_URL says where (no trip out through the public name). */
 const STUDIO_SAME_ORIGIN =
-  typeof window !== 'undefined' &&
-  process.env.NEXT_PUBLIC_STUDIO_URL?.replace(/\/$/, '') ===
-    window.location.origin;
+  typeof window !== 'undefined' && !!process.env.NEXT_PUBLIC_STUDIO_URL &&
+  process.env.NEXT_PUBLIC_STUDIO_URL.replace(/\/$/, '') ===
+    window.location?.origin; // read at import: a test's stub window has no location
 
 const FETCH_BASE =
   typeof window === 'undefined'
@@ -648,8 +648,9 @@ export const submitLead = (payload: Record<string, unknown>) =>
 /* Asset upload (CLAUDE.md §7.1, §9). Editor-only.                     */
 /* ------------------------------------------------------------------ */
 
-export const createAsset = (files?: { relPath: string; bytes: number }[]) =>
-  request<{ assetId: string }>('/api/assets', { method: 'POST', body: files ? JSON.stringify({ files }) : undefined });
+/** `property`: the project the upload is for; the server files it in that project's storage folder. */
+export const createAsset = (files?: { relPath: string; bytes: number }[], property?: string | null) =>
+  request<{ assetId: string }>('/api/assets', { method: 'POST', body: files || property ? JSON.stringify({ files, ...(property ? { property } : {}) }) : undefined });
 
 /** Reports bytes already staged for `relPath` — 0 for a fresh file, more if
  *  resuming a dropped connection. Never throws on a not-yet-started file. */
@@ -694,15 +695,52 @@ export async function uploadAssetChunk(
   }
 }
 
-export const finalizeAsset = (assetId: string) =>
-  request<UploadResult>(`/api/assets/${assetId}/finalize`, { method: 'POST' });
+/** How a finalize is going (server routes/assets.js jobView). */
+interface FinalizeView<T> {
+  assetId: string;
+  status: 'uploading' | 'processing' | 'validated' | 'ready' | 'failed';
+  result?: T;
+  error?: string;
+  code?: number;
+}
+export interface FinishOptions {
+  /** Check the upload without storing it yet (the New project dialog, before its project exists). */
+  hold?: boolean;
+  /** Store it in this project's storage folder. */
+  property?: string;
+  /** Called while the server stores the files (after the bytes are all sent). */
+  onProcessing?: () => void;
+}
+
+/**
+ * Finalize runs on the server in the background (a large scan's copy to storage can outlast a
+ * proxy's timeout): start it, then ask how it's going until it's done. A failed job throws an
+ * ApiError with its own status (4xx: the upload is refused; 5xx: finishing again can retry).
+ */
+async function finishUpload<T>(assetId: string, kind: '' | 'audio' | 'video360', { onProcessing, ...body }: FinishOptions = {}): Promise<T | null> {
+  const url = `/api/assets/${encodeURIComponent(assetId)}/finalize`;
+  let view = await request<FinalizeView<T>>(`${url}${kind ? `?kind=${kind}` : ''}`, { method: 'POST', body: JSON.stringify(body) });
+  for (let wait = 500, misses = 0; view?.status === 'processing';) {
+    onProcessing?.();
+    await new Promise((r) => setTimeout(r, wait));
+    try {
+      view = await request<FinalizeView<T>>(url);
+      misses = 0;
+      wait = Math.min(wait * 1.5, 4000);
+    } catch (e) {
+      if (++misses >= 5) throw e; // a few network blips while it works are fine
+    }
+  }
+  if (view?.status === 'failed') throw new ApiError(view.error || 'Processing the upload failed.', view.code ?? 500);
+  return view?.result ?? null;
+}
+
+export const finalizeAsset = (assetId: string, opts?: FinishOptions) => finishUpload<UploadResult>(assetId, '', opts);
 
 /** One .m4a, at most 2 MB — the server checks it really is one (§6.3). */
-export const finalizeAudio = (assetId: string) =>
-  request<AudioUploadResult>(`/api/assets/${assetId}/finalize?kind=audio`, { method: 'POST' });
+export const finalizeAudio = (assetId: string, opts?: FinishOptions) => finishUpload<AudioUploadResult>(assetId, 'audio', opts);
 /** A 360 camera video (MP4/MOV/WebM, equirectangular) as a space of its own. */
-export const finalizeVideo360 = (assetId: string) =>
-  request<UploadResult>(`/api/assets/${assetId}/finalize?kind=video360`, { method: 'POST' });
+export const finalizeVideo360 = (assetId: string, opts?: FinishOptions) => finishUpload<UploadResult>(assetId, 'video360', opts);
 
 export const deleteAsset = (assetId: string) => request(`/api/assets/${assetId}`, { method: 'DELETE' });
 

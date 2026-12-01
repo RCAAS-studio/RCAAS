@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { startFakeS3 } from './fakeS3.js';
+import { settleFinalize } from './finalizeJob.js';
 
 async function fixture(t, driver, options = {}) {
   const data = await mkdtemp(path.join(os.tmpdir(), 'rcaas-private-assets-'));
@@ -39,12 +40,13 @@ async function fixture(t, driver, options = {}) {
     server.stdout.on('data', data => { if (/listening/.test(data)) { clearTimeout(timer); resolve(); } });
     server.once('error', reject); server.once('exit', code => { clearTimeout(timer); reject(Error(`API exited ${code}: ${output}`)); });
   });
-  const request = async (method, url, body, cookie = '', headers = {}) => {
+  const send = async (method, url, body, cookie = '', headers = {}) => {
     const raw = Buffer.isBuffer(body);
     const res = await fetch(base + url, { method, headers: { Cookie: cookie, 'Content-Type': raw ? 'application/octet-stream' : 'application/json', ...headers },
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body), signal: AbortSignal.timeout(10000) });
     return { status: res.status, json: await res.json().catch(() => null), cookie: res.headers.get('set-cookie')?.split(';')[0], headers: res.headers };
   };
+  const request = async (method, url, body, cookie = '', headers = {}) => settleFinalize(send, method, url, cookie, await send(method, url, body, cookie, headers));
   const signup = async email => {
     const r = await request('POST', '/api/auth/signup', { name: email.split('@')[0], email, password: 'Fixture account password', accessCode: secret });
     assert.equal(r.status, 201); return { cookie: r.cookie, id: r.json.user.id, email };
@@ -57,7 +59,7 @@ async function fixture(t, driver, options = {}) {
     const finalized = await request('POST', `/api/assets/${id}/finalize`, {}, cookie); assert.equal(finalized.status, 200, JSON.stringify(finalized.json));
     return id;
   };
-  return { data, base, request, signup, read, upload };
+  return { data, base, request, send, signup, read, upload, cloud, server };
 }
 
 const chunk = Buffer.from('A complete test scan chunk');

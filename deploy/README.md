@@ -57,7 +57,7 @@ Keep `ASSET_DRIVER=local` initially unless the R2 paths have been populated and 
 
 Copy `web.env.example` to `C:\RCAAS\config\web.env`, `api.env.example` to `C:\RCAAS\config\api.env`, and `Caddyfile` to `C:\RCAAS\config\Caddyfile`. Copy `with-env.mjs`, `check-config.mjs`, `backup-files.mjs`, `postgres-env.mjs`, `restore-check.mjs` and `Backup.ps1` into `C:\RCAAS\ops`.
 
-Set the real domain in all three configurations. `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_API_URL` and `CLIENT_ORIGIN` must be the same HTTPS origin, with no `/api` suffix or trailing slash. This keeps browser cookies on the same origin. Frontend values are embedded during the build, so changing them requires rebuilding.
+Set the real domain in all three configurations. `NEXT_PUBLIC_SITE_URL` and `CLIENT_ORIGIN` must be the same HTTPS origin. `NEXT_PUBLIC_API_URL` is that origin (the proxy sends `/api/*` to the API) or an HTTPS subdomain of it such as `https://api.rcaas.tech`; no `/api` suffix or trailing slash either way. The studio always calls `/api` on its own host, so its sign-in cookie stays there. Frontend values are embedded during the build, so changing them requires rebuilding.
 
 Generate three independent secrets and enter them in `api.env` (do not send them in chat or commit them):
 

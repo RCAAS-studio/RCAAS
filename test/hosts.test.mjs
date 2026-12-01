@@ -28,9 +28,38 @@ const to = (url) => ({ type: 'redirect', url });
 const rewrite = (path) => ({ type: 'rewrite', path });
 
 test('with no separate hosts configured, every request passes untouched (dev, Pages, one-host deploy)', () => {
-  for (const c of [hostConfig({ site: 'https://rcaas.tech' }), hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech', tours: 'https://tours.rcaas.tech' }), hostConfig({ site: 'x', studio: 'not a url', tours: 'https://t.test', sites: 'sites.test' })]) {
+  for (const c of [hostConfig({ site: 'https://rcaas.tech' }), hostConfig({ site: 'x', studio: 'not a url', tours: 'https://t.test', sites: 'sites.test' }),
+    hostConfig({ site: 'https://rcaas.tech', studio: 'https://rcaas.tech' })]) {
     assert.equal(c.multi, false);
-    for (const [h, p] of [['evil.test', '/studio'], ['rcaas.tech', '/s/basera'], [null, '/'], ['studio.rcaas.tech', '/about']]) assert.deepEqual(routeFor(c, h, p), next);
+    for (const [h, p] of [['evil.test', '/studio'], ['rcaas.tech', '/login'], ['rcaas.tech', '/s/basera'], [null, '/'], ['studio.rcaas.tech', '/about']]) assert.deepEqual(routeFor(c, h, p), next);
+  }
+});
+
+test('studio host without the wildcard sites domain (production, 2026-11-27): only the studio pages move', () => {
+  for (const c of [hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech', tours: 'https://tours.rcaas.tech' }),
+    hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech' })]) {
+    assert.equal(c.multi, false);
+    const go = (h, p, s = '') => routeFor(c, h, p, s);
+    // rcaas.tech/login and old studio links go to the studio, query (next, mode, reset) kept
+    assert.deepEqual(go('rcaas.tech', '/login'), to('https://studio.rcaas.tech/login'));
+    assert.deepEqual(go('RCAAS.tech:443', '/login', '?next=%2Fstudio%2Fbasera&mode=signup'), to('https://studio.rcaas.tech/login?next=%2Fstudio%2Fbasera&mode=signup'));
+    assert.deepEqual(go('www.rcaas.tech', '/login', '?reset=tok'), to('https://studio.rcaas.tech/login?reset=tok'));
+    assert.deepEqual(go('rcaas.tech', '/studio/basera/edit', '?space=lobby'), to('https://studio.rcaas.tech/studio/basera/edit?space=lobby'));
+    // the public site is untouched; "/loginx" and "/studios" are not studio pages
+    for (const p of ['/', '/about', '/services/virtual-tours', '/contact', '/gallery', '/loginx', '/studios', '/tour', '/t/basera', '/s/basera'])
+      assert.deepEqual(go('rcaas.tech', p), next, p);
+    // tours host keeps serving the tours app as before
+    for (const p of ['/', '/tour', '/t/basera/lobby', '/basera']) assert.deepEqual(go('tours.rcaas.tech', p), next, p);
+    // on the studio: its pages are served (no loop), its root opens sign-in
+    for (const p of ['/login', '/studio', '/studio/basera', '/tour']) assert.deepEqual(go('studio.rcaas.tech', p), next, p);
+    assert.deepEqual(go('studio.rcaas.tech', '/'), to('https://studio.rcaas.tech/login'));
+    // every redirect lands on a page its host serves itself: one hop, never a loop
+    for (const [h, p, s] of [['rcaas.tech', '/login', '?next=%2Fstudio'], ['studio.rcaas.tech', '/', ''], ['rcaas.tech', '/studio', '']]) {
+      const r = go(h, p, s);
+      assert.equal(r.type, 'redirect');
+      const u = new URL(r.url);
+      assert.deepEqual(go(u.host, u.pathname, u.search), next, r.url);
+    }
   }
 });
 

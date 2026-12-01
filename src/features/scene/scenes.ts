@@ -49,6 +49,9 @@ export const visibleScenes = () =>
  *  and the renderer loads `prefer` if it is one of them, else the first.
  *  Returns false when the property has no spaces yet, so the page can offer
  *  an upload instead of opening some other client's model. */
+/** The project the studio editor is working in, or null outside it. */
+export const studioProperty = () => propertyScope;
+
 export function scopeToProperty(propertyId: string, prefer?: string | null): boolean {
   propertyScope = propertyId;
   const list = visibleScenes();

@@ -6,6 +6,7 @@ import { mkdtemp, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { settleFinalize } from './finalizeJob.js';
 
 async function fixture(t) {
   const data = await mkdtemp(path.join(os.tmpdir(), 'rcaas-security-'));
@@ -40,7 +41,7 @@ async function fixture(t) {
     server.once('exit', code => { clearTimeout(timer); reject(new Error(`API exited ${code}: ${output}`)); });
     server.once('error', reject);
   });
-  const request = async (method, url, body, cookie = '', headers = {}) => {
+  const send = async (method, url, body, cookie = '', headers = {}) => {
     const raw = Buffer.isBuffer(body);
     const res = await fetch(`http://127.0.0.1:${port}${url}`, {
       method, headers: { cookie, 'Content-Type': raw ? 'application/octet-stream' : 'application/json', ...headers },
@@ -48,6 +49,7 @@ async function fixture(t) {
     });
     return { status: res.status, cookie: res.headers.get('set-cookie')?.split(';')[0], revision: res.headers.get('X-Draft-Revision'), json: await res.json().catch(() => null) };
   };
+  const request = async (method, url, body, cookie = '', headers = {}) => settleFinalize(send, method, url, cookie, await send(method, url, body, cookie, headers));
   const signup = async email => {
     const r = await request('POST', '/api/auth/signup', { name: 'Test account', email, password: 'Test account password', accessCode: secret });
     assert.equal(r.status, 201);

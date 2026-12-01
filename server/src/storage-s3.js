@@ -6,7 +6,9 @@
  *
  * No SDK: requests are signed with AWS Signature V4 using node:crypto and
  * sent with node:http(s). Path-style addressing (<endpoint>/<bucket>/<key>).
- * Keys are `${S3_PREFIX}${assetId}/${relPath}` (prefix defaults to assets/).
+ * Keys are `${S3_PREFIX}${assetId}/${relPath}` (prefix defaults to assets/), or, for an upload
+ * made for a project since 2026-11-27, `<project prefix>/assets/${assetId}/${relPath}`
+ * (store.js storagePrefix, read from the asset's record through `folderOf`).
  *
  * Switched on in server/.env (see .env.example):
  *   ASSET_DRIVER=s3
@@ -52,7 +54,10 @@ export function signV4({ method, path: uriPath, query = {}, headers, payloadHash
   return `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}`;
 }
 
-export function createS3Driver(env = process.env) {
+/** A project folder name: a lowercase slug (store.js storageSlug). */
+const FOLDER = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function createS3Driver(env = process.env, { folderOf = async () => null } = {}) {
   const endpoint = new URL(env.S3_ENDPOINT);
   const bucket = env.S3_BUCKET;
   const region = env.S3_REGION || 'auto';
@@ -65,7 +70,20 @@ export function createS3Driver(env = process.env) {
   const agent = new lib.Agent({ keepAlive: true, maxSockets: 32 }); // tiles come in bursts
   const base = endpoint.pathname.replace(/\/$/, '');
 
-  const keyOf = (assetId, rel = '') => `${prefix}${assetId}/${rel}`;
+  /** Where an asset's files live: its project's folder, else the legacy prefix. */
+  const keyOf = async (assetId, rel = '') => {
+    const folder = await folderOf(assetId);
+    if (folder && !FOLDER.test(folder)) throw new Error('Invalid storage folder for this asset.');
+    return folder ? `${folder}/assets/${assetId}/${rel}` : `${prefix}${assetId}/${rel}`;
+  };
+  /** The asset id a key belongs to, in either layout ('' for anything else, e.g. backups). */
+  const idOf = (key) => {
+    const [folder, kind, id, ...rest] = key.split('/');
+    if (kind === 'assets' && FOLDER.test(folder) && /^ast_[a-zA-Z0-9_-]+$/.test(id ?? '') && rest.length) return id;
+    // legacy; an asset id has no dot, so an empty S3_PREFIX never lists backups.private/ as one
+    const legacy = key.startsWith(prefix) ? key.slice(prefix.length).split('/')[0] : '';
+    return /^[a-zA-Z0-9_-]+$/.test(legacy) ? legacy : '';
+  };
   const uriFor = (key) => `${base}/${enc(bucket)}/${key.split('/').map(enc).join('/')}`;
 
   /** One signed request. Resolves with the response (body unread) — or rejects on network trouble. */
@@ -131,7 +149,7 @@ export function createS3Driver(env = process.env) {
           file = spooled;
         }
         const { size } = await fs.stat(file);
-        await ok(await request('PUT', keyOf(assetId, rel), {
+        await ok(await request('PUT', await keyOf(assetId, rel), {
           headers: { 'content-length': size, 'content-type': contentType },
           body: size ? createReadStream(file) : Buffer.alloc(0)
         }), 'upload');
@@ -141,16 +159,18 @@ export function createS3Driver(env = process.env) {
     },
 
     async stat(assetId, rel) {
-      const res = await ok(await request('HEAD', keyOf(assetId, rel), { payloadHash: EMPTY_SHA256 }), 'read');
+      const res = await ok(await request('HEAD', await keyOf(assetId, rel), { payloadHash: EMPTY_SHA256 }), 'read');
       res.resume();
-      return { bytes: Number(res.headers['content-length'] ?? 0) };
+      // etag: the content's MD5 for a single-part PUT (all this driver sends); assets:push compares it
+      return { bytes: Number(res.headers['content-length'] ?? 0), etag: String(res.headers.etag ?? '').replace(/"/g, '') };
     },
 
     /** A stream at once (the interface is synchronous); the bytes follow as they arrive. */
     get(assetId, rel, { range } = {}) {
       const out = new PassThrough();
       const headers = range ? { range: `bytes=${range.start ?? 0}-${range.end ?? ''}` } : {};
-      request('GET', keyOf(assetId, rel), { headers, payloadHash: EMPTY_SHA256 })
+      keyOf(assetId, rel)
+        .then((key) => request('GET', key, { headers, payloadHash: EMPTY_SHA256 }))
         .then((res) => ok(res, 'read'))
         .then((res) => res.on('error', (e) => out.destroy(e)).pipe(out))
         .catch((e) => out.destroy(e));
@@ -159,19 +179,19 @@ export function createS3Driver(env = process.env) {
 
     /** Relative paths of every file of an asset (under `under`, if given). */
     async list(assetId, under = '') {
-      const p = keyOf(assetId, under);
-      return (await listKeys(p)).map((k) => k.slice(keyOf(assetId).length)).filter(Boolean);
+      const base = await keyOf(assetId);
+      return (await listKeys(base + under)).map((k) => k.slice(base.length)).filter(Boolean);
     },
 
     async exists(assetId) {
-      return (await listKeys(keyOf(assetId), 1)).length > 0;
+      return (await listKeys(await keyOf(assetId), 1)).length > 0;
     },
 
-    /** Every asset in the bucket: id -> { files, bytes }, from one listing. */
+    /** Every asset in the bucket, either layout: id -> { files, bytes }, from one listing. */
     async inventory() {
       const out = new Map();
-      for (const { key, bytes } of await listObjects(prefix)) {
-        const id = key.slice(prefix.length).split('/')[0];
+      for (const { key, bytes } of await listObjects('')) {
+        const id = idOf(key);
         if (!id) continue;
         const entry = out.get(id) ?? { files: 0, bytes: 0 };
         entry.files += 1; entry.bytes += bytes; out.set(id, entry);
@@ -180,7 +200,7 @@ export function createS3Driver(env = process.env) {
     },
 
     async remove(assetId, rel) {
-      const keys = rel ? [keyOf(assetId, rel)] : await listKeys(keyOf(assetId));
+      const keys = rel ? [await keyOf(assetId, rel)] : await listKeys(await keyOf(assetId));
       // ponytail: one DELETE per file, 8 at a time; DeleteObjects (1,000 per call) if exports grow to thousands of tiles
       for (let i = 0; i < keys.length; i += 8) {
         await Promise.all(keys.slice(i, i + 8).map(async (k) => {

@@ -11,9 +11,10 @@
  * uploaded as one file and extracted server-side on finalize
  * (server/src/routes/assets.js), so the client never needs to look inside it.
  */
-import { ApiError, createAsset, initAssetFile, uploadAssetChunk, finalizeAsset, finalizeAudio, finalizeVideo360 } from '../../lib/api';
+import { ApiError, createAsset, initAssetFile, uploadAssetChunk, finalizeAsset, finalizeAudio, finalizeVideo360, type FinishOptions } from '../../lib/api';
 import type { StagedFile, UploadProgress, UploadResult } from '../../@types/upload.types';
 import type { ConvertedModel, UpChoice } from './modelConvert';
+import { studioProperty } from '../scene/scenes';
 
 /** The model converted in a Web Worker (modelConvert.worker.ts), so the tab
  *  keeps responding through a big FBX; on the main thread, as before, if the
@@ -178,7 +179,7 @@ async function uploadOneFile(
 export async function uploadVariant(
   files: StagedFile[],
   onProgress: (p: UploadProgress) => void,
-  { up = 'auto', onStage = () => {} }: { up?: UpChoice; onStage?: (stage: string) => void } = {}
+  { up = 'auto', onStage = () => {}, project, hold = false }: { up?: UpChoice; onStage?: (stage: string) => void; project?: string | null; hold?: boolean } = {}
 ): Promise<UploadResult> {
   const invalid = validateExport(files);
   if (invalid) throw new Error(invalid);
@@ -188,7 +189,7 @@ export async function uploadVariant(
   if (!isZip && !files.some((f) => f.relPath.toLowerCase().endsWith('.lcc2'))) {
     const c = await convertOffThread(files, up, onStage);
     onStage('');
-    const result = await sendFiles([{ relPath: c.file.name, file: c.file }], onProgress, finalizeAsset);
+    const result = await sendFiles([{ relPath: c.file.name, file: c.file }], onProgress, finalizeAsset, { project, hold });
     return {
       ...result,
       converted: {
@@ -198,7 +199,16 @@ export async function uploadVariant(
     };
   }
 
-  return sendFiles(files, onProgress, finalizeAsset);
+  return sendFiles(files, onProgress, finalizeAsset, { project, hold });
+}
+
+/** Store an upload that was only checked (`hold`) in the project made for it: the New project
+ *  dialog's first space. Its files go in that project's storage folder. Safe to call again. */
+export async function storeInProject(held: UploadResult, project: string, onProcessing?: () => void): Promise<UploadResult> {
+  const finalize = held.format === 'video360' ? finalizeVideo360 : finalizeAsset;
+  const stored = await finalize(held.assetId, { property: project, onProcessing });
+  if (!stored) throw new Error('The server did not confirm the upload. Try again.');
+  return { ...held, ...stored };
 }
 
 /* Resume after a reload: each unfinished upload's id is kept in this browser
@@ -232,8 +242,10 @@ export function rememberUpload(print: string | null, assetId: string | null) {
 export const rememberedUpload = (print: string | null) => (print && typeof resumeList()[print] === 'string' ? resumeList()[print] : null);
 
 /** The remembered upload if the server still has it for this account, else a new one. */
-async function startOrResume(files: StagedFile[]): Promise<{ assetId: string; print: string | null }> {
-  const print = await uploadFingerprint(files);
+async function startOrResume(files: StagedFile[], project: string | null): Promise<{ assetId: string; print: string | null }> {
+  // the same files for another project are another upload (another bucket folder)
+  const own = await uploadFingerprint(files);
+  const print = own && project ? `${project}:${own}` : own;
   const known = rememberedUpload(print);
   if (known) {
     try {
@@ -245,15 +257,25 @@ async function startOrResume(files: StagedFile[]): Promise<{ assetId: string; pr
       rememberUpload(print, null);
     }
   }
-  const created = await createAsset(files.map(({ relPath, file }) => ({ relPath, bytes: file.size })));
+  const created = await createAsset(files.map(({ relPath, file }) => ({ relPath, bytes: file.size })), project);
   if (!created?.assetId) throw new Error('Could not start the upload: the server is unreachable.');
   rememberUpload(print, created.assetId);
   return { assetId: created.assetId, print };
 }
 
-/** Create (or resume) an asset, push every file 8 MB at a time, finalize. */
-async function sendFiles<T>(files: StagedFile[], onProgress: (p: UploadProgress) => void, finalize: (assetId: string) => Promise<T | null>): Promise<T> {
-  const { assetId, print } = await startOrResume(files);
+/**
+ * Create (or resume) an asset, push every file 8 MB at a time, finalize.
+ * `project`: the project it's for (its files go in that project's storage folder); the editor's
+ * own project when not given, none outside a project. `hold`: only check it on the server, and
+ * store it later with storeInProject (no project yet, so never one, not even the editor's).
+ */
+async function sendFiles<T>(
+  files: StagedFile[],
+  onProgress: (p: UploadProgress) => void,
+  finalize: (assetId: string, opts: FinishOptions) => Promise<T | null>,
+  { project, hold = false }: { project?: string | null; hold?: boolean } = {}
+): Promise<T> {
+  const { assetId, print } = await startOrResume(files, hold ? null : project ?? studioProperty());
 
   const bytesTotal = files.reduce((sum, f) => sum + f.file.size, 0);
   const sentPerFile = new Map<string, number>();
@@ -269,14 +291,14 @@ async function sendFiles<T>(files: StagedFile[], onProgress: (p: UploadProgress)
   }
 
   let result: T | null;
-  try { result = await finalize(assetId); }
+  try { result = await finalize(assetId, { hold, onProcessing: () => onProgress({ bytesSent: bytesTotal, bytesTotal, phase: 'processing' }) }); }
   catch (e) {
     // a refused package is gone from the server; anything else can be retried by picking the same files
     if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 409) rememberUpload(print, null);
     throw e;
   }
   if (!result) throw new Error('Upload finished but the server did not confirm it. Pick the same files again to retry.');
-  rememberUpload(print, null);
+  if (!hold) rememberUpload(print, null); // a held upload can still be picked again until it's stored
   return result;
 }
 
@@ -346,9 +368,9 @@ export async function checkVideo360(file: File): Promise<string | null> {
 }
 
 /** Upload one 360 video, 8 MB at a time (resumes like any upload), as a space's model. */
-export async function uploadVideo360(file: File, onProgress: (p: UploadProgress) => void): Promise<UploadResult> {
+export async function uploadVideo360(file: File, onProgress: (p: UploadProgress) => void, project?: string | null, hold = false): Promise<UploadResult> {
   const invalid = await checkVideo360(file);
   if (invalid) throw new Error(invalid);
   const relPath = file.name.replace(/[^A-Za-z0-9._-]+/g, '-');
-  return sendFiles([{ relPath, file }], onProgress, finalizeVideo360);
+  return sendFiles([{ relPath, file }], onProgress, finalizeVideo360, { project, hold });
 }

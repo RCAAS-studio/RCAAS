@@ -15,6 +15,7 @@ import { migrateScene, CURRENT_VERSION } from './migrate.js';
 import { DATA_DIR, writeFileWhole } from './dataDir.js';
 import { phoneOf } from './notify.js';
 import { assetsChanged } from './assetChanges.js';
+import { allAssetRecords } from './assetCatalog.js';
 
 const SCENES_DIR = path.join(DATA_DIR, 'scenes');
 const PROPERTIES_DIR = path.join(DATA_DIR, 'properties');
@@ -312,6 +313,44 @@ export function propertyIdFor(title) {
   return String(title).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 }
 
+/**
+ * A project's folder in the asset bucket (2026-11-27): its whole name as a URL-safe slug,
+ * "Hotel Yak & Yeti" -> "hotel-yak-yeti". Unlike the id it isn't cut at 40 characters.
+ */
+export function storageSlug(title) {
+  return String(title).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+/** `base`, or `base-2`, `base-3`… whichever no one holds. "assets" is the bucket's legacy folder. */
+export function uniqueSlug(base, taken) {
+  const held = (s) => taken.has(s) || s === 'assets';
+  if (!held(base)) return base;
+  let n = 2;
+  while (held(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+}
+/** Every prefix in use: by a project, or by an upload of a project since deleted (its files stay). */
+async function takenPrefixes() {
+  const taken = new Set((await listProperties()).map((p) => p.storagePrefix).filter(Boolean));
+  for (const r of (await allAssetRecords()).values()) if (r.storagePrefix) taken.add(r.storagePrefix);
+  return taken;
+}
+/**
+ * The project's bucket prefix, set once and never changed (a rename keeps it). Projects made
+ * before 2026-11-27 have none; theirs is set from the title the first time something is uploaded
+ * to them. Call inside the 'documents' queue only.
+ */
+async function claimPrefix(p) {
+  if (p.storagePrefix) return p;
+  const next = { ...p, storagePrefix: uniqueSlug(storageSlug(p.title) || p.id, await takenPrefixes()) };
+  await writeFileWhole(propertyFile(p.id), JSON.stringify(next, null, 2));
+  return next;
+}
+export const ensureStoragePrefix = serialized('documents', async (id) => {
+  const p = await getProperty(id);
+  return p ? (await claimPrefix(p)).storagePrefix : null;
+});
+
 /** `ownerId`/`members` arrived 2026-09-24; a property saved before then has
  *  neither. `ownerId: null` means "no owner yet": nobody's work to see, only
  *  to claim (propertyIsClaimable, POST /api/properties/:id/claim). */
@@ -438,7 +477,8 @@ export const createProperty = serialized('documents', async (title, ownerId = nu
   const clean = cleanTitle(title);
   const id = propertyIdFor(clean);
   if (!id) throw badRequest('Use at least one letter or number in the name.');
-  const doc = { id, version: 1, title: clean, ownerId, members: [], staff: [], createdAt: new Date().toISOString(), ...(PLACE_KINDS.includes(kind) ? { kind } : {}) };
+  const storagePrefix = uniqueSlug(storageSlug(clean) || id, await takenPrefixes());
+  const doc = { id, version: 1, title: clean, storagePrefix, ownerId, members: [], staff: [], createdAt: new Date().toISOString(), ...(PLACE_KINDS.includes(kind) ? { kind } : {}) };
   await fs.mkdir(PROPERTIES_DIR, { recursive: true });
   try {
     // 'wx': never overwrite a property that already has this id.

@@ -27,13 +27,14 @@ import { recordAsset } from '../activity.js';
 import * as storage from '../storage.js';
 import { buildFloorPlan, renameRooms, saveMarks } from '../floorplan.js';
 import { writeFileWhole } from '../dataDir.js';
-import { withWriteLock } from '../writeQueue.js';
-import { assetRecord, createAssetRecord, completeAssetRecord, removeAssetRecord } from '../assetCatalog.js';
+import { outsideLocks, withWriteLock } from '../writeQueue.js';
+import { assetRecord, createAssetRecord, completeAssetRecord, removeAssetRecord, updateAssetRecord } from '../assetCatalog.js';
 import { readAssetAccess, assertAssetUnreferenced, mayManageAsset } from '../assetAccess.js';
 import { cleanAssetPath } from '../assetReferences.js';
 import { assetsChanged } from '../assetChanges.js';
 import { STAGING_DIR, OWNERS_DIR } from './storage.js';
 import { rateLimiter } from '../rateLimit.js';
+import { getProperty, propertyIsVisible, ensureStoragePrefix } from '../store.js';
 import { uploadPath, uploadManifest, checkUploadSize, stagedInventory, verifyUpload, uploadError, LCC_INDEX_MAX_BYTES } from '../uploadPolicy.js';
 
 export const assetsRouter = Router();
@@ -51,7 +52,13 @@ assetsRouter.param('assetId', (req, res, next, id) => {
 const CHUNK_MAX = '16mb'; // client sends 8 MB chunks (§7.1); headroom for slop
 
 const ownerFile = (assetId) => path.join(OWNERS_DIR, `${assetId}.json`);
-const withUpload = (fn) => (req, res, next) => withWriteLock(`upload:${req.params.assetId}`, async () => {
+const withUpload = (fn) => (req, res, next) => {
+  // A finalize job holds this upload's lock while it stores the files (minutes, for a big scan):
+  // answer now instead of queueing behind it (finalize itself is answered by finalizeBusy).
+  if (jobs.has(req.params.assetId) && !req.finalizing) return res.status(409).json({ error: 'This upload is being processed. Wait for it to finish.' });
+  return lockedUpload(fn, req, res, next);
+};
+const lockedUpload = (fn, req, res, next) => withWriteLock(`upload:${req.params.assetId}`, async () => {
   if (await refuseStaff(req, res)) return;
   let owner;
   try {
@@ -118,11 +125,18 @@ assetsRouter.post('/', requireEditorSession, async (req, res, next) => {
     if (await refuseStaff(req, res)) return;
     if (tooManyUploads(req.session.sub ?? req.ip)) return res.status(429).json({ error: 'Too many new uploads in the last 10 minutes. Wait a few minutes, or pick the same files again to continue one that stopped.' });
     const files = uploadManifest(req.body?.files);
+    // The project it's for, if the studio says: its files go in that project's bucket folder.
+    let storagePrefix = null;
+    if (req.body?.property != null) {
+      const project = await getProperty(req.body.property);
+      if (!project || !propertyIsVisible(project, req.session)) return res.status(404).json({ error: 'Project not found.' });
+      storagePrefix = await ensureStoragePrefix(project.id);
+    }
     const assetId = newAssetId();
     await fs.mkdir(path.join(STAGING_DIR, assetId), { recursive: true });
     await fs.mkdir(OWNERS_DIR, { recursive: true });
     await fs.writeFile(ownerFile(assetId), JSON.stringify({ ownerId: req.session.sub ?? null, files }), { flag: 'wx' });
-    await createAssetRecord(assetId, req.session.sub ?? null);
+    await createAssetRecord(assetId, req.session.sub ?? null, storagePrefix);
     res.json({ assetId });
   } catch (err) {
     next(err);
@@ -338,61 +352,51 @@ async function looksLikeMp4(file) {
   }
 }
 
+/** Refuse a finalize for good: its staging goes (nothing to retry), and the job reports `error`. */
+async function refuse(assetId, error, code = 400) {
+  await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
+  return { code, error };
+}
+
 /** A 360 camera video, equirectangular (2:1), as a space of its own: one
  *  MP4/MOV (checked by its `ftyp` box) or WebM (its EBML header). Stored as
  *  is; visitors stream it by byte range like any asset. Raw INSV isn't one:
  *  it's two fisheye views that Insta360's own software stitches first. */
-async function finalizeVideo360(assetId, res) {
+async function checkVideo360(assetId) {
   const relPaths = await listStagedFiles(assetId);
-  const reject = async (msg) => {
-    await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-    return res.status(400).json({ error: msg });
-  };
-  if (relPaths.length !== 1) return reject('Upload one 360 video at a time.');
+  if (relPaths.length !== 1) return refuse(assetId, 'Upload one 360 video at a time.');
   const [relPath] = relPaths;
   const ext = relPath.toLowerCase().split('.').pop();
   if (ext === 'insv') {
-    return reject('That’s a raw Insta360 file (INSV): two fisheye views, not yet one picture. Export it from Insta360 Studio as a 360 MP4 (equirectangular), then upload that.');
+    return refuse(assetId, 'That’s a raw Insta360 file (INSV): two fisheye views, not yet one picture. Export it from Insta360 Studio as a 360 MP4 (equirectangular), then upload that.');
   }
-  if (!['mp4', 'mov', 'm4v', 'webm'].includes(ext)) return reject('A 360 video must be an MP4, MOV or WebM file.');
+  if (!['mp4', 'mov', 'm4v', 'webm'].includes(ext)) return refuse(assetId, 'A 360 video must be an MP4, MOV or WebM file.');
   const full = stagingFile(assetId, relPath);
   const { size } = await fs.stat(full);
-  if (!size) return reject(`${relPath} uploaded empty. Upload it again.`);
+  if (!size) return refuse(assetId, `${relPath} uploaded empty. Upload it again.`);
   const fh = await fs.open(full, 'r');
   const head = Buffer.alloc(12);
   try { await fh.read(head, 0, 12, 0); } finally { await fh.close(); }
   const ok = ext === 'webm' ? head.readUInt32BE(0) === 0x1a45dfa3 : head.toString('latin1', 4, 8) === 'ftyp';
-  if (!ok) return reject(`${relPath} isn’t really a video file of that kind. Export it again.`);
-
-  const files = await copyStagedAsset(assetId, [relPath]);
-  await completeAssetRecord(assetId, files);
-  await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-  return res.json({ assetId, bytes: size, fileCount: 1, meta: relPath, format: 'video360', splatCount: null, bbox: null });
+  if (!ok) return refuse(assetId, `${relPath} isn’t really a video file of that kind. Export it again.`);
+  return { relPaths, result: { assetId, bytes: size, fileCount: 1, meta: relPath, format: 'video360', splatCount: null, bbox: null } };
 }
 
-async function finalizeAudio(assetId, res) {
+async function checkAudio(assetId) {
   const relPaths = await listStagedFiles(assetId);
-  const reject = async (msg) => {
-    await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-    return res.status(400).json({ error: msg });
-  };
-  if (relPaths.length !== 1) return reject('Upload one audio file at a time.');
+  if (relPaths.length !== 1) return refuse(assetId, 'Upload one audio file at a time.');
   const [relPath] = relPaths;
   if (!relPath.toLowerCase().endsWith('.m4a')) {
-    return reject('Audio must be AAC in an .m4a file (mono, 96 kbps). That format plays in every browser, including older Safari.');
+    return refuse(assetId, 'Audio must be AAC in an .m4a file (mono, 96 kbps). That format plays in every browser, including older Safari.');
   }
   const full = stagingFile(assetId, relPath);
   const { size } = await fs.stat(full);
-  if (!size) return reject(`${relPath} uploaded empty.`);
+  if (!size) return refuse(assetId, `${relPath} uploaded empty.`);
   if (size > AUDIO_MAX_BYTES) {
-    return reject(`${relPath} is ${(size / 1048576).toFixed(1)} MB. Audio is capped at 2 MB per space — re-encode it mono at 96 kbps, or trim it.`);
+    return refuse(assetId, `${relPath} is ${(size / 1048576).toFixed(1)} MB. Audio is capped at 2 MB per space — re-encode it mono at 96 kbps, or trim it.`);
   }
-  if (!(await looksLikeMp4(full))) return reject(`${relPath} isn't really an .m4a file — export it again as AAC (.m4a).`);
-
-  const files = await copyStagedAsset(assetId, [relPath]);
-  await completeAssetRecord(assetId, files);
-  await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-  return res.json({ assetId, bytes: size, file: relPath });
+  if (!(await looksLikeMp4(full))) return refuse(assetId, `${relPath} isn't really an .m4a file — export it again as AAC (.m4a).`);
+  return { relPaths, result: { assetId, bytes: size, file: relPath } };
 }
 
 /* -------------------------------------------------------------------- */
@@ -429,14 +433,10 @@ export function inspectGlb(head, name) {
   return { kind: drawn.length && drawn.every((p) => p.mode === 0) ? 'points' : 'mesh' };
 }
 
-async function finalizeGlb(assetId, relPath, res) {
-  const reject = async (msg) => {
-    await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-    return res.status(400).json({ error: msg });
-  };
+async function checkGlb(assetId, relPath) {
   const full = stagingFile(assetId, relPath);
   const { size } = await fs.stat(full);
-  if (!size) return reject(`${relPath} uploaded empty. Upload it again.`);
+  if (!size) return refuse(assetId, `${relPath} uploaded empty. Upload it again.`);
   // Header + JSON: the JSON chunk is the scene description, a few MB at most.
   const fh = await fs.open(full, 'r');
   let head;
@@ -448,134 +448,273 @@ async function finalizeGlb(assetId, relPath, res) {
     await fh.close();
   }
   const found = inspectGlb(head, relPath);
-  if (found.error) return reject(found.error);
-
-  const files = await copyStagedAsset(assetId, [relPath]);
-  // Meshopt data is laid out to compress well; the read route sends this
-  // copy to any client that accepts gzip and didn't ask for a byte range.
-  await storage.put(assetId, `${relPath}.gz`, createReadStream(full).pipe(zlib.createGzip({ level: 6 })));
-  await completeAssetRecord(assetId, files);
-  await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-  return res.json({ assetId, bytes: size, fileCount: 1, meta: relPath, format: 'glb', kind: found.kind, splatCount: null, bbox: null });
+  if (found.error) return refuse(assetId, found.error);
+  return {
+    relPaths: [relPath],
+    result: { assetId, bytes: size, fileCount: 1, meta: relPath, format: 'glb', kind: found.kind, splatCount: null, bbox: null },
+    // Meshopt data is laid out to compress well; the read route sends this
+    // copy to any client that accepts gzip and didn't ask for a byte range.
+    after: async () => { await storage.put(assetId, `${relPath}.gz`, createReadStream(full).pipe(zlib.createGzip({ level: 6 }))); return {}; }
+  };
 }
 
+const exists = (file) => fs.stat(file).then(() => true, (e) => { if (e.code === 'ENOENT') return false; throw e; });
 
-// Finish an upload: check every file arrived, then move it into storage (?kind= for audio and models).
-assetsRouter.post('/:assetId/finalize', requireEditorSession, assetGuard, withUpload(async (req, res, next) => {
-  const { assetId } = req.params;
-  try {
-    await verifyUpload(path.join(STAGING_DIR, assetId), req.uploadOwner.files);
-    if (req.query.kind === 'audio') return await finalizeAudio(assetId, res);
-    if (req.query.kind === 'video360') return await finalizeVideo360(assetId, res);
-    let relPaths = await listStagedFiles(assetId);
-    if (!relPaths.length) {
-      return res.status(400).json({ error: 'No files were uploaded for this asset.' });
+/** A restart can stop a ZIP extraction half way. Put staging back as it was before (the archive
+ *  alone) or as after (the extracted files alone), so finalize can simply run again. */
+async function recoverExtraction(assetId, owner) {
+  const zip = owner.extracting;
+  if (!zip || !(await exists(stagingFile(assetId, zip)))) return;
+  const declared = owner.files ? Object.keys(owner.files) : null;
+  if (!declared || (declared.length === 1 && declared[0] === zip)) {
+    for (const rel of await listStagedFiles(assetId)) if (rel !== zip) await fs.rm(stagingFile(assetId, rel), { force: true });
+  } else {
+    await fs.rm(stagingFile(assetId, zip), { force: true }); // the manifest already names the extracted files
+  }
+}
+
+/**
+ * Everything finalize checks before storing: which files, and what the studio is told about them.
+ * Cheap (reads staging only, extracts a ZIP in place). Refusals remove staging.
+ * Returns { relPaths, result, after? } or { code, error }.
+ */
+async function checkUpload(assetId, kind, owner) {
+  if (kind === 'audio') return checkAudio(assetId);
+  if (kind === 'video360') return checkVideo360(assetId);
+  let relPaths = await listStagedFiles(assetId);
+  if (!relPaths.length) return { code: 400, error: 'No files were uploaded for this asset.' };
+
+  // A single .zip upload extracts in place, then the rest runs exactly as it
+  // would for a dropped folder — one code path either way.
+  const zipRelPath = relPaths.length === 1 && relPaths[0].toLowerCase().endsWith('.zip') ? relPaths[0] : null;
+  if (zipRelPath) {
+    owner.extracting = zipRelPath;
+    await writeFileWhole(ownerFile(assetId), JSON.stringify(owner));
+    try {
+      await extractZipToStaging(assetId, zipRelPath);
+    } catch (error) {
+      // Don't leak yauzl's raw error text (§11: no exception strings).
+      return refuse(assetId, error.status === 413 ? error.message : 'That zip looks corrupt or unsafe — re-export it and try again.', error.status === 413 ? 413 : 400);
     }
+    // The archive is now replaced by extracted files. Persist their lengths
+    // first (so a cloud copy failure, or a restart, can retry safely), then drop it.
+    const extracted = await stagedInventory(path.join(STAGING_DIR, assetId));
+    extracted.files.delete(zipRelPath);
+    owner.files = Object.fromEntries(extracted.files);
+    await writeFileWhole(ownerFile(assetId), JSON.stringify(owner));
+    await fs.rm(stagingFile(assetId, zipRelPath), { force: true });
+    relPaths = await listStagedFiles(assetId);
+    if (!relPaths.length) return refuse(assetId, 'The zip file was empty.');
+  }
 
-    // A single .zip upload extracts in place, then the rest of finalize runs
-    // exactly as it would for a dropped folder — one code path either way.
-    const zipRelPath = relPaths.length === 1 && relPaths[0].toLowerCase().endsWith('.zip') ? relPaths[0] : null;
-    if (zipRelPath) {
-      try {
-        await extractZipToStaging(assetId, zipRelPath);
-      } catch (error) {
-        // Don't leak yauzl's raw error text (§11: no exception strings), and
-        // don't leave a half-extracted zip's files sitting in staging forever
-        // — every other rejection path below cleans up before returning.
-        await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-        return res.status(error.status === 413 ? 413 : 400).json({ error: error.status === 413 ? error.message : 'That zip looks corrupt or unsafe — re-export it and try again.' });
-      }
-      await fs.rm(stagingFile(assetId, zipRelPath), { force: true });
-      // The original archive is now replaced by extracted files. Persist their
-      // lengths so a cloud copy failure can retry finalization safely.
-      const extracted = await stagedInventory(path.join(STAGING_DIR, assetId));
-      req.uploadOwner.files = Object.fromEntries(extracted.files);
-      await writeFileWhole(ownerFile(assetId), JSON.stringify(req.uploadOwner));
-      relPaths = await listStagedFiles(assetId);
-      if (!relPaths.length) {
-        await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-        return res.status(400).json({ error: 'The zip file was empty.' });
-      }
+  // One .glb: a 3D model the studio converted (FBX/OBJ/PLY/glTF).
+  if (relPaths.length === 1 && relPaths[0].toLowerCase().endsWith('.glb')) return checkGlb(assetId, relPaths[0]);
+  // A model that skipped the studio's conversion: inside a zip, most likely.
+  if (!relPaths.some((p) => p.toLowerCase().endsWith('.lcc2')) && relPaths.some((p) => MODEL_SOURCE.test(p))) {
+    return refuse(assetId, "3D models are converted in the studio before upload. Pick the model's folder or its files, not a .zip.");
+  }
+
+  // The index is NOT reliably called meta.lcc2 — Lixel Studio names it after
+  // the capture (Library.lcc2, Bar_Restro.lcc2, ...), and a folder can hold
+  // more than one, including a stale one left over from an earlier export.
+  // So: don't trust the filename. Check each candidate against the files
+  // actually present and use the one that matches; a stale index is exactly
+  // the thing that shows up later as a 404 storm from CollLoader.
+  const indexPaths = relPaths
+    .filter((p) => p.toLowerCase().endsWith('.lcc2'))
+    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+  if (!indexPaths.length) {
+    return refuse(assetId, 'No .lcc2 index, .obj or .ply found in the upload. Pick the whole Lixel Studio export, or an OBJ/PLY model.');
+  }
+
+  const staged = new Set(relPaths);
+  let chosen = null; // first candidate whose every referenced tile is present
+  let closest = null; // else the least-broken one, for the error message
+  for (const relPath of indexPaths) {
+    let meta;
+    try {
+      // ~100 KB of JSON: the index, not the scan (§7.1's "never load a scan
+      // into server memory" still holds).
+      if ((await fs.stat(stagingFile(assetId, relPath))).size > LCC_INDEX_MAX_BYTES) continue;
+      meta = JSON.parse(await fs.readFile(stagingFile(assetId, relPath), 'utf8'));
+      if (!meta?.root || typeof meta.root !== 'object' || Array.isArray(meta.root)) continue;
+    } catch {
+      continue; // not readable JSON — try the next candidate
     }
+    const dir = path.posix.dirname(relPath);
+    let references;
+    try { references = [...collectReferencedFiles(meta.root)]; } catch { continue; }
+    if (!references.length || references.some(file => !safeRelPath(file))) continue;
+    const missing = references.filter(
+      (rel) => !staged.has(dir === '.' ? rel : `${dir}/${rel}`)
+    );
+    if (!missing.length) { chosen = { relPath, meta }; break; }
+    if (!closest || missing.length < closest.missing.length) closest = { relPath, meta, missing };
+  }
 
-    // One .glb: a 3D model the studio converted (FBX/OBJ/PLY/glTF).
-    if (relPaths.length === 1 && relPaths[0].toLowerCase().endsWith('.glb')) return await finalizeGlb(assetId, relPaths[0], res);
-    // A model that skipped the studio's conversion: inside a zip, most likely.
-    if (!relPaths.some((p) => p.toLowerCase().endsWith('.lcc2')) && relPaths.some((p) => MODEL_SOURCE.test(p))) {
-      await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-      return res.status(400).json({ error: "3D models are converted in the studio before upload. Pick the model's folder or its files, not a .zip." });
-    }
+  if (!chosen) {
+    if (!closest) return refuse(assetId, `${indexPaths[0]} isn't readable JSON — the export looks corrupt.`);
+    return refuse(assetId,
+      `This export is incomplete: ${closest.relPath} references ${closest.missing.length} file(s) that aren't ` +
+      `in it, starting with ${closest.missing.slice(0, 3).join(', ')}. Re-export it from Lixel Studio.`);
+  }
 
-    // The index is NOT reliably called meta.lcc2 — Lixel Studio names it after
-    // the capture (Library.lcc2, Bar_Restro.lcc2, ...), and a folder can hold
-    // more than one, including a stale one left over from an earlier export.
-    // So: don't trust the filename. Check each candidate against the files
-    // actually present and use the one that matches; a stale index is exactly
-    // the thing that shows up later as a 404 storm from CollLoader.
-    const indexPaths = relPaths
-      .filter((p) => p.toLowerCase().endsWith('.lcc2'))
-      .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
-    if (!indexPaths.length) {
-      await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-      return res.status(400).json({ error: 'No .lcc2 index, .obj or .ply found in the upload. Pick the whole Lixel Studio export, or an OBJ/PLY model.' });
-    }
-
-    const staged = new Set(relPaths);
-    let chosen = null; // first candidate whose every referenced tile is present
-    let closest = null; // else the least-broken one, for the error message
-    for (const relPath of indexPaths) {
-      let meta;
-      try {
-        // ~100 KB of JSON: the index, not the scan (§7.1's "never load a scan
-        // into server memory" still holds).
-        if ((await fs.stat(stagingFile(assetId, relPath))).size > LCC_INDEX_MAX_BYTES) continue;
-        meta = JSON.parse(await fs.readFile(stagingFile(assetId, relPath), 'utf8'));
-        if (!meta?.root || typeof meta.root !== 'object' || Array.isArray(meta.root)) continue;
-      } catch {
-        continue; // not readable JSON — try the next candidate
-      }
-      const dir = path.posix.dirname(relPath);
-      let references;
-      try { references = [...collectReferencedFiles(meta.root)]; } catch { continue; }
-      if (!references.length || references.some(file => !safeRelPath(file))) continue;
-      const missing = references.filter(
-        (rel) => !staged.has(dir === '.' ? rel : `${dir}/${rel}`)
-      );
-      if (!missing.length) { chosen = { relPath, meta }; break; }
-      if (!closest || missing.length < closest.missing.length) closest = { relPath, meta, missing };
-    }
-
-    if (!chosen) {
-      await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-      if (!closest) {
-        return res.status(400).json({ error: `${indexPaths[0]} isn't readable JSON — the export looks corrupt.` });
-      }
-      return res.status(400).json({
-        error:
-          `This export is incomplete: ${closest.relPath} references ${closest.missing.length} file(s) that aren't ` +
-          `in it, starting with ${closest.missing.slice(0, 3).join(', ')}. Re-export it from Lixel Studio.`
-      });
-    }
-
-    const metaRelPath = chosen.relPath;
-    const meta = chosen.meta;
-
-    const files = await copyStagedAsset(assetId, relPaths);
-    const bytes = Object.values(files).reduce((sum, file) => sum + file.bytes, 0);
-
-    // a floor plan from the export's own collision mesh; never fails the upload
-    const floorPlan = await buildFloorPlan(assetId, meta.name && meta.name !== 'XGrids Lcc2 Splats' ? meta.name : 'Floor plan').catch(() => null);
-    await completeAssetRecord(assetId, files);
-    await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
-    res.json({
-      floorPlan,
+  const { relPath: metaRelPath, meta } = chosen;
+  const sizes = (await stagedInventory(path.join(STAGING_DIR, assetId))).files;
+  return {
+    relPaths,
+    result: {
       assetId,
-      bytes,
+      bytes: relPaths.reduce((sum, rel) => sum + (sizes.get(rel) ?? 0), 0),
       fileCount: relPaths.length,
       meta: metaRelPath,
       splatCount: typeof meta.totalSplats === 'number' ? meta.totalSplats : null,
       bbox: meta.root?.boundingBox ?? null
-    });
+    },
+    // a floor plan from the export's own collision mesh; never fails the upload
+    after: async () => ({ floorPlan: await buildFloorPlan(assetId, meta.name && meta.name !== 'XGrids Lcc2 Splats' ? meta.name : 'Floor plan').catch(() => null) })
+  };
+}
+
+/* -------------------------------------------------------------------- */
+/* Finalize jobs (2026-11-27). Copying a large scan to R2 can outlast a   */
+/* proxy's timeout (Cloudflare ~100 s, ARR 120 s), so finalize answers    */
+/* 202 at once and the copy runs here, under the upload's lock. The job's */
+/* state is kept in the asset's record (asset-records/<id>.json). The    */
+/* work itself lives only in this process: after a restart a record that */
+/* still says "processing" reads as failed, and finalizing again redoes  */
+/* it from staging (kept until the copy is done; same keys, so no        */
+/* duplicate objects).                                                    */
+/* -------------------------------------------------------------------- */
+
+const jobs = new Map(); // asset id -> { hold } for each finalize this process is running now
+
+/** What the studio is told about an upload's finalize. */
+function jobView(assetId, record) {
+  if (record.status === 'ready') return { assetId, status: 'ready', result: record.job?.result ?? { assetId } };
+  if (jobs.has(assetId)) return { assetId, status: 'processing' };
+  const job = record.job;
+  if (!job) return { assetId, status: 'uploading' };
+  if (job.state === 'validated') return { assetId, status: 'validated', result: job.result };
+  if (job.state === 'processing') {
+    return { assetId, status: 'failed', code: 503, retry: true, error: 'Processing stopped before it finished (the server restarted). Pick the same files again to finish it.' };
+  }
+  return { assetId, status: 'failed', code: job.code, retry: job.code >= 500, error: job.error };
+}
+
+/** Run one finalize in the background. `hold`: check only, store later (into a project). */
+function startJob(assetId, kind, hold) {
+  jobs.set(assetId, { hold });
+  const job = { state: 'processing', kind, hold, startedAt: new Date().toISOString() };
+  const finished = (fields) => ({ job: { ...job, ...fields, finishedAt: new Date().toISOString() } });
+  // outsideLocks: started inside the finalize request's lock, it must queue for its own, so it
+  // holds the upload's lock for the whole copy (idle-upload removal and delete wait for it)
+  return outsideLocks(() => withWriteLock(`upload:${assetId}`, async () => {
+    try {
+      const owner = JSON.parse(await fs.readFile(ownerFile(assetId), 'utf8'));
+      const checked = await checkUpload(assetId, kind, owner);
+      if (checked.error) return await updateAssetRecord(assetId, finished({ state: 'failed', code: checked.code, error: checked.error }));
+      if (hold) return await updateAssetRecord(assetId, finished({ state: 'validated', result: checked.result }));
+      const files = await copyStagedAsset(assetId, checked.relPaths);
+      const result = { ...checked.result, ...(checked.after ? await checked.after() : {}) };
+      // ready (readable, referenceable) only once every object is stored
+      await completeAssetRecord(assetId, files, finished({ state: 'ready', result }));
+      await fs.rm(path.join(STAGING_DIR, assetId), { recursive: true, force: true });
+    } catch (error) {
+      if (!error.status) console.error('[assets] finalize', assetId, error);
+      await updateAssetRecord(assetId, finished({
+        state: 'failed', code: error.status ?? 500,
+        error: error.status ? error.message : 'Processing the upload failed. Pick the same files again to retry.'
+      })).catch((e) => console.error('[assets] finalize record', assetId, e));
+    } finally {
+      jobs.delete(assetId);
+      // staging gone (finished or refused): retire its ownership record, as withUpload does
+      if (!(await exists(path.join(STAGING_DIR, assetId)))) await fs.rm(ownerFile(assetId), { force: true });
+    }
+  })).catch((e) => console.error('[assets] finalize lock', assetId, e));
+}
+
+// How an upload's finalize is going: processing, validated (held), ready (with its result) or failed.
+assetsRouter.get('/:assetId/finalize', requireEditorSession, async (req, res, next) => {
+  try {
+    const record = await assetRecord(req.params.assetId);
+    if (!record || record.ownerId !== (req.session.sub ?? null)) return res.status(404).json({ error: 'This upload is no longer available. Start the upload again.' });
+    res.json(jobView(req.params.assetId, record));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * The storage folder a finalize's `{ property }` asks for: the project's own, never a new one.
+ * null when none is asked (or `hold`); false after answering a refusal. Only an upload with no
+ * folder yet, that never began storing elsewhere, can be given one.
+ */
+async function projectFolderFor(req, res, record) {
+  if (req.body?.property == null || req.body?.hold === true) return null;
+  const project = await getProperty(req.body.property);
+  if (!project || !propertyIsVisible(project, req.session)) { res.status(404).json({ error: 'Project not found.' }); return false; }
+  const storagePrefix = await ensureStoragePrefix(project.id);
+  if (record.storagePrefix === storagePrefix) return storagePrefix;
+  if (record.storagePrefix) { res.status(409).json({ error: 'This upload belongs to another project. Upload the files again for this one.' }); return false; }
+  // A job that stored (or began storing) under the legacy folder can't move.
+  if (record.job && !record.job.hold) { res.status(409).json({ error: 'This upload was stored without a project. Upload the files again for this one.' }); return false; }
+  if (jobs.has(record.assetId)) { res.status(409).json({ error: 'This upload is still being checked. Try again in a moment.' }); return false; }
+  return storagePrefix;
+}
+
+/** Finalize while its job runs: the same job (202), answered without waiting for its lock. */
+async function finalizeBusy(req, res, next) {
+  try {
+    const running = jobs.get(req.params.assetId);
+    if (!running) { req.finalizing = true; return next(); }
+    const record = await assetRecord(req.params.assetId);
+    if (!record || record.ownerId !== (req.session.sub ?? null)) return res.status(404).json({ error: 'This upload is no longer available. Start the upload again.' });
+    // A store asked for while it is still only being checked: its answer would be "checked", not "stored".
+    if (running.hold && req.body?.hold !== true) return res.status(409).json({ error: 'This upload is still being checked. Try again in a moment.' });
+    if ((await projectFolderFor(req, res, record)) === false) return;
+    res.status(202).json({ assetId: req.params.assetId, status: 'processing' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** Finalize again after it finished: the same answer, not an error (a retried request, a second tab). */
+const finishedAlready = async (req, res, next) => {
+  try {
+    const record = await assetRecord(req.params.assetId);
+    if (record?.status === 'ready' && record.ownerId === (req.session.sub ?? null)) return res.json(jobView(req.params.assetId, record));
+    next();
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Finish an upload: check every file arrived, then store it in the background (202; poll GET).
+ * Body: `{ hold: true }` checks it without storing (the New project dialog, before the project
+ * exists); `{ property }` files it in that project's storage folder, if it has none yet.
+ * ?kind= audio | video360; anything else is a scan or a model.
+ */
+assetsRouter.post('/:assetId/finalize', requireEditorSession, assetGuard, finishedAlready, finalizeBusy, withUpload(async (req, res, next) => {
+  const { assetId } = req.params;
+  try {
+    const kind = ['audio', 'video360'].includes(req.query.kind) ? req.query.kind : 'scan';
+    const hold = req.body?.hold === true;
+    let record = await assetRecord(assetId);
+    if (!record) return res.status(404).json({ error: 'This upload is no longer available. Start the upload again.' });
+    // a job started just before this request got the lock
+    if (jobs.has(assetId)) return finalizeBusy(req, res, next);
+    const project = await projectFolderFor(req, res, record);
+    if (project === false) return;
+    if (project && record.storagePrefix !== project) record = await updateAssetRecord(assetId, { storagePrefix: project });
+    if (hold && record.job?.state === 'validated') return res.json(jobView(assetId, record));
+
+    await recoverExtraction(assetId, req.uploadOwner);
+    await verifyUpload(path.join(STAGING_DIR, assetId), req.uploadOwner.files);
+    await updateAssetRecord(assetId, { job: { state: 'processing', kind, hold, startedAt: new Date().toISOString() } });
+    startJob(assetId, kind, hold); // waits for this request's lock, then runs
+    res.status(202).json({ assetId, status: 'processing' });
   } catch (err) {
     next(err);
   }

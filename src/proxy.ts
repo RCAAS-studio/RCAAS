@@ -13,16 +13,7 @@ import { HOSTS, routeFor } from './lib/hosts';
 
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  
-	if (
-  req.headers.get('host')?.split(':')[0]?.toLowerCase() === 'studio.rcaas.tech' &&
-  pathname === '/'
-	) {
-  const url = req.nextUrl.clone();
-  url.pathname = '/login';
-  return NextResponse.redirect(url, 307);
-	}
-const route = routeFor(HOSTS, req.headers.get('host'), pathname, search);	
+  const route = routeFor(HOSTS, req.headers.get('host'), pathname, search);
   switch (route.type) {
     case 'next': return NextResponse.next();
     case 'rewrite': return NextResponse.rewrite(new URL(`${route.path}${search}`, req.url));

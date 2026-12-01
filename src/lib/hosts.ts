@@ -90,7 +90,17 @@ const redirect = (url: string): Route => ({ type: 'redirect', url });
  * lands on a path its target host serves itself, so a link moves at most once (test/hosts.test.mjs).
  */
 export function routeFor(cfg: HostConfig, host: string | null | undefined, pathname: string, search = ''): Route {
-  if (!cfg.multi || !cfg.studio || !cfg.tours) return NEXT;
+  const first = pathname.split('/').filter(Boolean)[0];
+  const studioPath = first === 'studio' || pathname === '/login';
+  if (!cfg.multi || !cfg.tours) {
+    // Studio on its own host, tours and client websites not split (2026-11-27): move only the
+    // studio's own pages there, so sign-in always happens on, and returns to, the studio host.
+    // Its root goes to /login (which forwards a signed-in visitor to /studio).
+    if (!cfg.studio || cfg.studio.hostname === cfg.main.hostname) return NEXT;
+    if (bare(host) === cfg.studio.hostname) return pathname === '/' ? redirect(`${cfg.studio.origin}/login${search}`) : NEXT;
+    return studioPath ? redirect(`${cfg.studio.origin}${pathname}${search}`) : NEXT;
+  }
+  if (!cfg.studio) return NEXT;
   const k = hostKind(cfg, host);
   if (!k) return NOT_FOUND;
   if (k.kind === 'www') {
@@ -100,8 +110,7 @@ export function routeFor(cfg: HostConfig, host: string | null | undefined, pathn
   }
 
   const seg = pathname.split('/').filter(Boolean);
-  const [first, second] = seg;
-  const studioPath = first === 'studio' || pathname === '/login';
+  const second = seg[1];
 
   // Paths one host owns, reached on another: send the browser there.
   if (studioPath && k.kind !== 'studio') return redirect(`${cfg.studio.origin}${pathname}${search}`);
@@ -141,7 +150,7 @@ const enc = encodeURIComponent;
 
 /** A path on the studio. Absolute when asked, or when the studio has its own host. */
 export const studioHref = (path: string, absolute = false) =>
-  MULTI_HOST ? `${HOSTS.studio!.origin}${path}` : `${absolute ? here() : ''}${path}`;
+  HOSTS.studio ? `${HOSTS.studio.origin}${path}` : `${absolute ? here() : ''}${path}`;
 
 /** One space's tour (`/tour?space=`), e.g. for embed snippets and share links. */
 export const tourHref = (space: string, absolute = false, query = '') => {

@@ -2,7 +2,7 @@
 
 import { ask } from '../../components/ui/Ask';
 import { useEffect, useRef, useState } from 'react';
-import { filesFromDataTransfer, filesFromFileList, isVideo360File, uploadVariant, uploadVideo360 } from './upload';
+import { filesFromDataTransfer, filesFromFileList, isVideo360File, storeInProject, uploadVariant, uploadVideo360 } from './upload';
 import { createProperty, getScenes, saveScene, saveSiteDraft, setProjectFeatures, setProjectInfo, setProjectTheme, uploadProjectLogo } from '../../lib/api';
 import { templateFor, type PlaceKind } from './siteTemplates';
 import { PlaceKindPicker, StarterSummary } from './PlaceKindPicker';
@@ -71,6 +71,9 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const [info, setInfo] = useState<ProjectInfo>({});
   const [brandInfoOpen, setBrandInfoOpen] = useState(false);
   const [createdId, setCreatedId] = useState('');
+  // The first space: checked while the name is typed, stored in the project's own folder once it exists.
+  const [spaceSaved, setSpaceSaved] = useState(false);
+  const [storing, setStoring] = useState(false);
   const logoRef = useRef<HTMLInputElement>(null);
   useEffect(() => () => { if (logoUrl) URL.revokeObjectURL(logoUrl); }, [logoUrl]);
   const pickLogo = (f: File | undefined) => {
@@ -118,7 +121,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
       setUploadError('');
       setResult(null);
       setProgress({ bytesSent: 0, bytesTotal: videos[0].file.size });
-      uploadVideo360(videos[0].file, setProgress)
+      uploadVideo360(videos[0].file, setProgress, null, true)
         .then((r) => { setResult(r); setStatus('done'); })
         .catch((e: unknown) => { setStatus('error'); setUploadError(e instanceof Error ? e.message : 'The upload failed. Try again.'); });
       return;
@@ -128,7 +131,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     setUploadError('');
     setResult(null);
     setProgress({ bytesSent: 0, bytesTotal: files.reduce((n, f) => n + f.file.size, 0) });
-    uploadVariant(files, setProgress, { up, onStage: setStage })
+    uploadVariant(files, setProgress, { up, onStage: setStage, hold: true })
       .then((r) => { setResult(r); setStatus('done'); })
       .catch((e: unknown) => { setStatus('error'); setUploadError(e instanceof Error ? e.message : 'The upload failed. Try again.'); })
       .finally(() => setStage(''));
@@ -139,9 +142,37 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     e.target.value = '';
   };
 
-  const canCreate = !!createdId || (!!title.trim() && !uploading && !creating && (status !== 'done' || !!spaceName.trim()));
+  const canCreate = (!!createdId && !creating) || (!!title.trim() && !uploading && !creating && (status !== 'done' || !!spaceName.trim()));
+
+  /** Store the checked upload in the project (its storage folder), then file it as the project's first space. */
+  const placeFirstSpace = async (projectId: string) => {
+    if (!result || spaceSaved) return;
+    const stored = await storeInProject(result, projectId, () => setStoring(true));
+    setStoring(false);
+    const name = spaceName.trim() || starter.firstSpace;
+    const id = freeSceneId(`${projectId}-${slugify(name)}`);
+    const high = { assetId: stored.assetId, meta: stored.meta, bytes: stored.bytes };
+    await saveScene(id, blankSceneDoc(id, name, { high }, projectId, stored.format ?? 'lcc2'), { createOnly: true });
+    setSpaceSaved(true);
+    hydrateScenes(await getScenes());
+  };
+  const firstSpaceWaits = !!createdId && !!result && !spaceSaved;
 
   const create = async () => {
+    if (firstSpaceWaits) {
+      // the project exists; only its first space failed: try that again (storing is safe to repeat)
+      setCreating(true);
+      setCreateError('');
+      try {
+        await placeFirstSpace(createdId);
+        location.assign(`/studio/${createdId}/edit`);
+      } catch (e) {
+        setStoring(false);
+        setCreateError(`The first space still didn’t save (${e instanceof Error ? e.message : 'unknown error'}). Try again, or open the project and add it from its home.`);
+        setCreating(false);
+      }
+      return;
+    }
     if (createdId) { location.assign(`/studio/${createdId}`); return; }
     const problem = infoProblem(info);
     if (problem) { setCreateError(problem); return; }
@@ -166,13 +197,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
       }
       if (starter.site) await saveSiteDraft(p.id, starter.site).catch(() => missed.push(`the ${starter.label.toLowerCase()} website sections (choose the kind again on its home)`));
       if (starter.features) await setProjectFeatures(p.id, starter.features).catch(() => missed.push('which features it uses (switch them on its home)'));
-      if (result) {
-        const name = spaceName.trim() || starter.firstSpace;
-        const id = freeSceneId(`${p.id}-${slugify(name)}`);
-        const high = { assetId: result.assetId, meta: result.meta, bytes: result.bytes };
-        await saveScene(id, blankSceneDoc(id, name, { high }, p.id, result.format ?? 'lcc2'), { createOnly: true });
-        hydrateScenes(await getScenes());
-      }
+      await placeFirstSpace(p.id);
       if (missed.length) {
         setCreatedId(p.id);
         setCreating(false);
@@ -181,10 +206,12 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
       }
       location.assign(result ? `/studio/${p.id}/edit` : `/studio/${p.id}`); // its first space to work on, else its home
     } catch (e) {
+      setStoring(false);
       const why = e instanceof Error ? e.message : 'unknown error';
       // made but its first space failed: a second Create would only meet "already a project called…"
       if (made) setCreatedId(made);
-      setCreateError(made ? `The project was made, but its first space didn’t save (${why}). Open it and add the space from its home.` : e instanceof Error ? e.message : 'Could not create the project. Try again.');
+      // not made: nothing was filed anywhere; the upload stays checked and unfiled, ready for the next Create
+      setCreateError(made ? `The project was made, but its first space didn’t save (${why}). Try again, or open the project and add the space from its home.` : e instanceof Error ? e.message : 'Could not create the project. Try again.');
       setCreating(false);
     }
   };
@@ -292,7 +319,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                 )}
                 {uploading && (
                   <div className="np-progress">
-                    <p className="np-drop-title">{stage ? `Converting: ${stage}…` : `Uploading… ${pct}%`}</p>
+                    <p className="np-drop-title" aria-live="polite">{stage ? `Converting: ${stage}…` : progress?.phase === 'processing' ? 'Uploaded. Checking it on the server…' : `Uploading… ${pct}%`}</p>
                     <div className="np-bar"><div style={{ width: `${pct}%` }} /></div>
                     <p className="np-drop-sub">
                       {formatBytes(progress?.bytesSent ?? 0)} of {formatBytes(progress?.bytesTotal ?? 0)}. A dropped connection resumes where it stopped. After a reload, pick the same files again to continue.
@@ -427,7 +454,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
             {createError && <p className="np-err">{createError}</p>}
 
             <button className="np-create" disabled={!canCreate} onClick={create}>
-              {createdId ? 'Open the project' : creating ? 'Creating…' : status === 'done' ? 'Create project' : 'Create empty project'}
+              {creating ? (storing ? 'Storing the scan…' : 'Creating…') : firstSpaceWaits ? 'Try the first space again' : createdId ? 'Open the project' : status === 'done' ? 'Create project' : 'Create empty project'}
             </button>
             <p className="np-note">
               {uploading ? 'Waiting for the upload to finish.'

@@ -11,11 +11,12 @@ registerHooks({ resolve(specifier, context, next) {
   }
   return next(specifier, context);
 } });
-const { uploadAudio, rememberedUpload, uploadFingerprint } = await import('../src/features/studio/upload.ts');
+const { uploadAudio, uploadVariant, storeInProject, rememberedUpload, uploadFingerprint } = await import('../src/features/studio/upload.ts');
 
-/** A fake API holding staged bytes per upload, driving the studio's real upload code. */
+/** A fake API holding staged bytes per upload, driving the studio's real upload code. Finalize
+ *  runs as a job (routes/assets.js): POST answers 202, GET reports it until ready or failed. */
 function fakeApi(t) {
-  const uploads = new Map(), log = [];
+  const uploads = new Map(), log = [], bodies = [], jobs = new Map();
   let next = 0, finalizeStatus = 200;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
@@ -31,14 +32,23 @@ function fakeApi(t) {
       uploads.set(id, uploads.get(id) + options.body.size);
       return json({ bytesReceived: uploads.get(id) });
     }
+    if (pathname.endsWith('/finalize') && method === 'POST') {
+      const body = JSON.parse(options.body || '{}');
+      bodies.push(body);
+      jobs.set(id, { polls: 0, hold: body.hold === true });
+      return json({ assetId: id, status: 'processing' }, 202);
+    }
     if (pathname.endsWith('/finalize')) {
-      if (finalizeStatus !== 200) return json({ error: 'Storage upload failed (ServiceUnavailable).' }, finalizeStatus);
+      const job = jobs.get(id);
+      if (++job.polls < 2) return json({ assetId: id, status: 'processing' });
+      if (finalizeStatus !== 200) return json({ assetId: id, status: 'failed', code: finalizeStatus, error: finalizeStatus >= 500 ? 'Storage upload failed (ServiceUnavailable).' : 'That isn’t really an .m4a file.' });
+      if (job.hold) return json({ assetId: id, status: 'validated', result: { assetId: id, bytes: 2000, fileCount: 2, meta: 'Lobby.lcc2', splatCount: 1234, bbox: null } });
       uploads.delete(id);
-      return json({ assetId: id, file: 'narration.m4a' });
+      return json({ assetId: id, status: 'ready', result: { assetId: id, file: 'narration.m4a', meta: 'Lobby.lcc2', splatCount: 1234, floorPlan: null } });
     }
     return json({ error: 'unexpected' }, 500);
   });
-  return { uploads, log, failFinalize: (status) => { finalizeStatus = status; } };
+  return { uploads, log, bodies, failFinalize: (status) => { finalizeStatus = status; } };
 }
 
 test('an upload picked again after a reload resumes, retries finalize, and restarts when the server removed it', async t => {
@@ -56,7 +66,7 @@ test('an upload picked again after a reload resumes, retries finalize, and resta
   api.failFinalize(200);
   const sent = [];
   api.log.length = 0;
-  assert.equal(await uploadAudio(file, p => sent.push(p.bytesSent)), 'asset://ast_fake1/narration.m4a');
+  assert.equal(await uploadAudio(file, p => p.phase !== 'processing' && sent.push(p.bytesSent)), 'asset://ast_fake1/narration.m4a');
   assert.ok(!api.log.includes('POST /api/assets'), 'no new upload is created');
   assert.ok(!api.log.some(l => l.endsWith('/files/chunk')), 'no byte is sent twice');
   assert.deepEqual(sent, [300_000]);
@@ -70,4 +80,54 @@ test('an upload picked again after a reload resumes, retries finalize, and resta
 
   const changed = new File([new Uint8Array(300_000).fill(5)], 'narration.m4a', { lastModified: 1_700_000_999_000 });
   assert.notEqual(await uploadFingerprint([{ relPath: 'narration.m4a', file: changed }]), print, 'an edited file never resumes old bytes');
+});
+
+test('finalize is a job: progress says "processing", a failed job throws its own code, 4xx forgets the upload and 5xx keeps it', async t => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  t.after(() => { delete globalThis.localStorage; });
+  t.mock.method(globalThis, 'setTimeout', (fn) => { fn(); return 0; }); // no real waits between polls
+  const api = fakeApi(t);
+  const file = new File([new Uint8Array(1000).fill(7)], 'voice.m4a', { lastModified: 1_700_000_100_000 });
+  const print = await uploadFingerprint([{ relPath: 'voice.m4a', file }]);
+
+  api.failFinalize(503);
+  await assert.rejects(uploadAudio(file, () => {}), (e) => e.status === 503 && /ServiceUnavailable/.test(e.message));
+  assert.ok(rememberedUpload(print), 'a storage failure keeps the upload to finish later');
+  api.failFinalize(400);
+  await assert.rejects(uploadAudio(file, () => {}), (e) => e.status === 400);
+  assert.equal(rememberedUpload(print), null, 'a refused upload is forgotten');
+
+  api.failFinalize(200);
+  const phases = [];
+  await uploadAudio(file, (p) => phases.push(p.phase ?? 'uploading'));
+  assert.ok(phases.includes('uploading') && phases.at(-1) === 'processing', phases.join());
+});
+
+test('New project dialog: a held upload is only checked, then storeInProject files it in the project', async t => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  t.after(() => { delete globalThis.localStorage; });
+  t.mock.method(globalThis, 'setTimeout', (fn) => { fn(); return 0; });
+  const api = fakeApi(t);
+  const files = [
+    { relPath: 'Lobby/Lobby.lcc2', file: new File(['{}'], 'Lobby.lcc2', { lastModified: 1_700_000_200_000 }) },
+    { relPath: 'Lobby/data/0.bin', file: new File([new Uint8Array(1998)], '0.bin', { lastModified: 1_700_000_200_000 }) }
+  ];
+  const posted = [];
+  const fetchMock = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (options.method === 'POST' && String(url).endsWith('/api/assets')) posted.push(JSON.parse(options.body));
+    return fetchMock(url, options);
+  });
+  const held = await uploadVariant(files, () => {}, { hold: true, project: 'should-be-ignored' });
+  assert.equal(posted.at(-1).property, undefined, 'no project when the upload starts');
+  assert.deepEqual(api.bodies.at(-1), { hold: true }, 'checked only, no project');
+  assert.equal(held.splatCount, 1234, 'the dialog can show what was found before Create');
+  assert.ok(rememberedUpload(await uploadFingerprint(files)), 'still resumable until it is stored');
+
+  const stored = await storeInProject(held, 'hotel-yak-yeti');
+  assert.deepEqual(api.bodies.at(-1), { property: 'hotel-yak-yeti' }, 'stored into the project made for it');
+  assert.equal(stored.assetId, held.assetId);
+  assert.equal(stored.meta, 'Lobby.lcc2');
 });

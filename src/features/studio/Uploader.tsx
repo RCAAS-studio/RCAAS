@@ -136,11 +136,11 @@ export function Uploader({ propertyId = null, onClose, onCreated }: UploaderProp
       return;
     }
     (video
-      ? uploadVideo360(files[0].file, (p) => setSlot(tier, { progress: p }))
-      : uploadVariant(files, (p) => setSlot(tier, { progress: p }), { up, onStage: (stage) => setSlot(tier, { stage }) }))
+      ? uploadVideo360(files[0].file, (p) => setSlot(tier, { progress: p }), propertyId)
+      : uploadVariant(files, (p) => setSlot(tier, { progress: p }), { up, onStage: (stage) => setSlot(tier, { stage }), project: propertyId }))
       .then((result) => setSlot(tier, { status: 'done', result, stage: '' }))
       .catch((err: unknown) => setSlot(tier, { status: 'error', stage: '', error: err instanceof Error ? err.message : 'Upload failed.' }));
-  }, [setSlot, up]);
+  }, [setSlot, up, propertyId]);
 
   const canCreate = title.trim().length > 0 && slots.high.status === 'done' && !creating;
 
@@ -329,9 +329,11 @@ function VariantSlot({ tier, state, onFiles, off = false }: {
       {state.status === 'uploading' && !state.stage && (
         <div className="up-progress">
           <div className="up-progress-track"><div className="up-progress-bar" style={{ width: `${pct}%` }} /></div>
-          <p className="up-progress-txt">
-            {formatBytes(state.progress?.bytesSent ?? 0)} / {formatBytes(state.progress?.bytesTotal ?? 0)}
-            {' · '}{state.fileCount} file{state.fileCount === 1 ? '' : 's'}
+          <p className="up-progress-txt" aria-live="polite">
+            {state.progress?.phase === 'processing'
+              ? <>Uploaded. Processing on the server: checking and storing {state.fileCount} file{state.fileCount === 1 ? '' : 's'}…</>
+              : <>{formatBytes(state.progress?.bytesSent ?? 0)} / {formatBytes(state.progress?.bytesTotal ?? 0)}
+                {' · '}{state.fileCount} file{state.fileCount === 1 ? '' : 's'}</>}
           </p>
         </div>
       )}

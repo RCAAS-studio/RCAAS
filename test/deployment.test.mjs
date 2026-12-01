@@ -50,6 +50,10 @@ test('deployment gate rejects shipped placeholders and mismatched or unsafe prod
     { SESSION_SECRET: 'change-me' }, { EMBED_TOKEN_SECRET: good.api.SESSION_SECRET }, { ASSET_DRIVER: 's3' }
   ]) assert.ok(checkConfig(good.web, { ...good.api, ...change }).errors.length);
   assert.ok(checkConfig({ ...good.web, NEXT_OUTPUT_EXPORT: '1' }, good.api).errors.length);
+  // the API on its own HTTPS subdomain is fine; elsewhere, plain http, a path or /api is not
+  assert.deepEqual(checkConfig({ ...good.web, NEXT_PUBLIC_API_URL: 'https://api.tours.business.test' }, good.api).errors, []);
+  for (const bad of ['https://api.other.test', 'http://api.tours.business.test', 'https://tours.business.test/api', 'https://api.tours.business.test/', ''])
+    assert.ok(checkConfig({ ...good.web, NEXT_PUBLIC_API_URL: bad }, good.api).errors.length, bad);
   // Phase 02: the shared team sign-in is refused for production.
   assert.ok(checkConfig(good.web, { ...good.api, SHARED_TEAM_LOGIN: '1' }).errors.some(e => e.includes('SHARED_TEAM_LOGIN')));
   assert.ok(checkConfig({ ...good.web, LEGACY_REDIRECT_STATUS: '301' }, good.api).errors.length);
@@ -72,6 +76,12 @@ test('separate hosts: all three or none, the same in both files, HTTPS subdomain
     [{ API_INTERNAL_URL: '' }, {}]
   ]) assert.ok(checkConfig({ ...web, ...w }, { ...api, ...a }).errors.length, JSON.stringify([w, a]));
   assert.ok(checkConfig(good.web, { ...good.api, SITES_DOMAIN: 'sites.tours.business.test' }).errors.length, 'API set alone');
+  // studio (+ tours) without the wildcard sites domain: allowed, still checked
+  const noSites = { NEXT_PUBLIC_SITES_DOMAIN: '', API_INTERNAL_URL: '' };
+  assert.deepEqual(checkConfig({ ...web, ...noSites }, { ...api, SITES_DOMAIN: '' }).errors, []);
+  assert.deepEqual(checkConfig({ ...web, ...noSites, NEXT_PUBLIC_TOURS_URL: '' }, { ...api, SITES_DOMAIN: '', TOURS_URL: '' }).errors, []);
+  assert.ok(checkConfig({ ...web, ...noSites, NEXT_PUBLIC_STUDIO_URL: '' }, { ...api, SITES_DOMAIN: '', STUDIO_URL: '' }).errors.length, 'tours without studio');
+  assert.ok(checkConfig({ ...web, ...noSites }, { ...api, SITES_DOMAIN: '', STUDIO_URL: '' }).errors.length, 'API differs');
 });
 
 test('backup archives restore all data and separate assets and refuse destructive destinations', async t => {

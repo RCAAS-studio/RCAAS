@@ -25,6 +25,13 @@ test('separate hosts: reset links go to the studio, tours and websites to their 
   assert.equal(siteLink('bad-'), 'https://rcaas.tech/s/bad-');
 }));
 
+test('studio host alone: reset links go to the studio, tours and websites stay on the site', () =>
+  withEnv({ CLIENT_ORIGIN: 'https://rcaas.tech', STUDIO_URL: 'https://studio.rcaas.tech' }, () => {
+    assert.equal(studioLink('/login?reset=t'), 'https://studio.rcaas.tech/login?reset=t');
+    assert.equal(tourLink('basera', 'lobby'), 'https://rcaas.tech/t/basera/lobby');
+    assert.equal(siteLink('basera'), 'https://rcaas.tech/s/basera');
+  }));
+
 test('pages on our own hosts may call the API; other sites may not', () => {
   withEnv({ CLIENT_ORIGIN: 'https://rcaas.tech' }, () => {
     assert.equal(originAllowed(undefined, 'rcaas.tech'), true);

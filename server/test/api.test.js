@@ -7,7 +7,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, readdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -131,8 +131,23 @@ const api = async (method, url, body, headers = {}) => {
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch { /* not JSON */ }
+  if (res.status === 202 && method === 'POST' && /\/finalize(\?|$)/.test(url)) return followJob(url.split('?')[0], headers);
+  if (method === 'POST' && /\/finalize(\?|$)/.test(url) && res.status === 200 && json?.status) return jobOutcome(json, res.headers);
   return { status: res.status, json, headers: res.headers };
 };
+
+/** Finalize runs in the background (202): wait for its job, and answer as the old finalize did. */
+const jobOutcome = (view, headers) => view.status === 'failed'
+  ? { status: view.code, json: { error: view.error }, headers, job: view }
+  : { status: 200, json: view.result, headers, job: view };
+async function followJob(url, headers) {
+  for (let i = 0; i < 500; i++) {
+    const view = (await api('GET', url, undefined, headers)).json;
+    if (view?.status !== 'processing') return jobOutcome(view, headers);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`finalize job at ${url} never finished`);
+}
 
 const signIn = () => { cookie = signedIn; };
 
@@ -2229,4 +2244,67 @@ test('a taken hall has a waitlist, on the website and in the tour, and the waiti
   assert.deepEqual(await waiters(), [['grand', 'evening', 'notified'], ['wh-hall', 'day', 'waiting']]);
   assert.equal((await api('PATCH', `/api/sites/${pid}/reservations/${asked.json.id}`, { status: 'cancelled' })).json.waitlistTold, 1);
   assert.deepEqual(await waiters(), [['grand', 'evening', 'notified'], ['wh-hall', 'day', 'notified']]);
+});
+
+/* ---------------------------------------------------------------- */
+/* Project storage folders (2026-11-27): each project's uploads go   */
+/* under its own bucket prefix, set once when the project is made.   */
+/* ---------------------------------------------------------------- */
+
+test('a project keeps one storage prefix: made once, kept on rename, shared by collaborators, unique after delete', async () => {
+  const owner = await signUpUser('Yak Owner', 'yak-owner@geonova.com.np');
+  const mate = await signUpUser('Yak Teammate', 'yak-mate@geonova.com.np');
+  const stranger = await signUpUser('Yak Stranger', 'yak-stranger@geonova.com.np');
+  cookie = owner.cookie;
+  const made = await api('POST', '/api/properties', { title: 'Hotel Yak & Yeti' });
+  assert.equal(made.status, 201);
+  assert.equal(made.json.storagePrefix, 'hotel-yak-yeti');
+  const id = made.json.id;
+
+  const renamed = await api('PATCH', `/api/properties/${id}`, { title: 'The Yak and Yeti Hotel' });
+  assert.equal(renamed.json.storagePrefix, 'hotel-yak-yeti', 'a rename never moves the storage prefix');
+  assert.equal((await api('POST', `/api/properties/${id}/members`, { email: mate.user.email })).status, 200);
+
+  const recordOf = (assetId) => JSON.parse(readFileSync(path.join(DATA, 'asset-records', `${assetId}.json`), 'utf8'));
+  const upload = async (body) => {
+    const start = await api('POST', '/api/assets', body);
+    if (start.status !== 200) return { start };
+    const { assetId } = start.json;
+    await api('PUT', `/api/assets/${assetId}/files/chunk?relPath=voice.m4a&offset=0`, m4a(4000), { 'Content-Type': 'application/octet-stream' });
+    return { start, assetId, fin: await api('POST', `/api/assets/${assetId}/finalize?kind=audio`) };
+  };
+  const files = [{ relPath: 'voice.m4a', bytes: 4000 }];
+
+  const mine = await upload({ files, property: id });
+  cookie = mate.cookie;
+  const theirs = await upload({ files, property: id });
+  for (const u of [mine, theirs]) {
+    assert.equal(u.fin.status, 200, JSON.stringify(u.fin.json));
+    assert.equal(recordOf(u.assetId).storagePrefix, 'hotel-yak-yeti', 'every collaborator files under the same prefix');
+    if (USE_S3) assert.ok(s3.objects.has(`hotel-yak-yeti/assets/${u.assetId}/voice.m4a`), [...s3.objects.keys()].join(', '));
+    else assert.ok(existsSync(path.join(DATA, 'assets', u.assetId, 'voice.m4a')), 'local disk layout unchanged');
+  }
+  // the viewer's read path is the same /api/assets/<id>/<file> whatever the folder
+  const read = await fetch(`${BASE}/api/assets/${theirs.assetId}/voice.m4a`, { headers: { cookie, Range: 'bytes=4-11' } });
+  assert.equal(read.status, 206);
+  assert.equal(Buffer.from(await read.arrayBuffer()).toString('latin1'), 'ftypM4A ');
+  assert.equal((await api('GET', `/api/assets/${theirs.assetId}/missing.m4a`)).status, 404, 'a missing file is a 404');
+  assert.equal((await api('GET', '/api/assets/ast_doesnotexist0/voice.m4a')).status, 404, 'a missing asset is a 404');
+
+  // nobody can file into a project they can't see, or one that doesn't exist
+  cookie = stranger.cookie;
+  assert.equal((await upload({ files, property: id })).start.status, 404);
+  assert.equal((await upload({ files, property: 'no-such-project' })).start.status, 404);
+  // no project named: the legacy folder, as before
+  const loose = await upload({ files });
+  assert.equal(loose.fin.status, 200);
+  assert.equal(recordOf(loose.assetId).storagePrefix, undefined);
+  if (USE_S3) assert.ok(s3.objects.has(`assets/${loose.assetId}/voice.m4a`));
+
+  // deleted and made again under the same name: its old uploads keep the prefix, so the new one is -2
+  cookie = owner.cookie;
+  assert.equal((await api('DELETE', `/api/properties/${id}`)).status, 200);
+  const again = await api('POST', '/api/properties', { title: 'Hotel Yak & Yeti' });
+  assert.equal(again.status, 201);
+  assert.equal(again.json.storagePrefix, 'hotel-yak-yeti-2');
 });

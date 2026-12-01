@@ -20,4 +20,8 @@ export function withWriteLock(key, change) {
   return run;
 }
 
+/** Start `fn` with no locks held, e.g. background work started inside a request's lock:
+ *  its own withWriteLock calls then queue behind that request instead of borrowing its lock. */
+export const outsideLocks = (fn) => context.exit(fn);
+
 export const serialized = (key, change) => (...args) => withWriteLock(typeof key === 'function' ? key(...args) : key, () => change(...args));
