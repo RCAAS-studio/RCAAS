@@ -341,6 +341,23 @@ for (const driver of ['local', 's3']) test(`storage report and idle-upload remov
   assert.equal((await f.request('PUT', `/api/assets/${idle}/files/chunk?relPath=scan.lcc2&offset=20`, half.subarray(20), editor.cookie)).status, 404);
   assert.equal((await f.read(used, 'scan.lcc2', admin.cookie)).status, 200);
   assert.equal((await f.read(spare, 'scan.lcc2', admin.cookie)).status, 200);
+
+  // archive and remove an unused upload (2026-12-03): the same export twice is flagged as such
+  assert.deepEqual(report.unused[0].sameAs, [used], 'the spare is the same files as the one in use');
+  const archiveRoot = `${f.data}-archive`;
+  t.after(() => rm(archiveRoot, { recursive: true, force: true }));
+  assert.equal((await f.request('POST', '/api/storage/archive-unused', { assetId: spare }, editor.cookie)).status, 403);
+  assert.equal((await f.request('POST', '/api/storage/archive-unused', { assetId: used }, admin.cookie)).status, 409, 'never one a space uses');
+  const archived = await f.request('POST', '/api/storage/archive-unused', { assetId: spare }, admin.cookie);
+  assert.equal(archived.status, 200, JSON.stringify(archived.json));
+  const [folder] = await readdir(archiveRoot);
+  const manifest = JSON.parse(await readFile(path.join(archiveRoot, folder, 'manifest.json'), 'utf8'));
+  assert.deepEqual(manifest.files.map(x => x.rel).sort(), scanFiles().map(([rel]) => rel).sort());
+  for (const [rel, bytes] of scanFiles()) assert.ok((await readFile(path.join(archiveRoot, folder, 'files', rel))).equals(bytes), `${rel} archived whole`);
+  assert.equal(manifest.record.assetId, spare, 'its record is kept to restore it');
+  assert.equal((await f.read(spare, 'scan.lcc2', admin.cookie)).status, 404, 'gone from storage');
+  assert.equal((await f.read(used, 'scan.lcc2', admin.cookie)).status, 200, 'its twin in use is untouched');
+  assert.deepEqual((await f.request('GET', '/api/storage', undefined, admin.cookie)).json.unused, []);
 });
 
 test('starting new uploads is rate limited per account; other accounts are unaffected', async t => {

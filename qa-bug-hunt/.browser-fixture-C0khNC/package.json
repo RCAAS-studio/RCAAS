@@ -1,0 +1,58 @@
+{
+  "name": "xgrids-digital-twin",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "predev:web": "npm run css:rcaas",
+    "dev:web": "next dev --webpack",
+    "prebuild": "npm run css:rcaas",
+    "build": "next build --webpack",
+    "postbuild": "node scripts/check-placeholders.mjs",
+    "check:placeholders": "node scripts/check-placeholders.mjs",
+    "start": "next start",
+    "lint": "eslint .",
+    "pretest:e2e": "npm run css:rcaas",
+    "test:e2e": "playwright test",
+    "test": "node --test test/*.test.mjs && cd server && npm test",
+    "docs:dev-guide": "node scripts/dev-guide.mjs",
+    "css:rcaas": "tailwindcss -i src/features/marketing/rcaas.css -o src/features/marketing/rcaas.out.css --minify"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.0",
+    "@gltf-transform/extensions": "^4.5.0",
+    "@gsap/react": "^2.1.2",
+    "@react-three/fiber": "^9.6.1",
+    "framer-motion": "^13.4.0",
+    "gsap": "^3.15.0",
+    "lucide-react": "^0.546.0",
+    "meshoptimizer": "^1.2.0",
+    "next": "16.4.5",
+    "qrcode-generator": "^2.0.4",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "react-icons": "^5.7.0",
+    "three": "^0.164.0",
+    "three-mesh-bvh": "^0.9.15",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.1"
+    }
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.2.0",
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/cli": "^4.3.3",
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@types/three": "^0.164.0",
+    "eslint": "^9.17.0",
+    "eslint-config-next": "^15.1.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^6.0.3"
+  }
+}

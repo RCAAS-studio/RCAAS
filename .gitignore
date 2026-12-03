@@ -57,6 +57,7 @@ dist/
 # accounts (PII + password hashes). server/src/data/scenes/*.json stays
 # tracked as seed content.
 server/src/data/assets/
+server/src/data-archive/
 server/src/data/uploads-staging/
 server/src/data/upload-owners/
 server/src/data/asset-records/

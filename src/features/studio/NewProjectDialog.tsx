@@ -208,7 +208,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     } catch (e) {
       setStoring(false);
       const why = e instanceof Error ? e.message : 'unknown error';
-      // made but its first space failed: a second Create would only meet "already a project called…"
+      // made but its first space failed: a second Create would make a second project of the same name
       if (made) setCreatedId(made);
       // not made: nothing was filed anywhere; the upload stays checked and unfiled, ready for the next Create
       setCreateError(made ? `The project was made, but its first space didn’t save (${why}). Try again, or open the project and add the space from its home.` : e instanceof Error ? e.message : 'Could not create the project. Try again.');

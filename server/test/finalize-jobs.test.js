@@ -198,6 +198,7 @@ test('New project: the first scan is checked before the project exists, then sto
   assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize`, { hold: true }, f.cookie)).json.status, 'validated');
 
   // project creation fails: the upload stays checked and unfiled
+  assert.equal((await f.server.request('POST', '/api/properties', { title: 'Annapurna Lodge & Spa' }, f.cookie)).status, 201);
   assert.equal((await f.server.request('POST', '/api/properties', { title: '   ' }, f.cookie)).status, 400);
   assert.equal((await recordOf(f.data, id)).storagePrefix, undefined, 'no project folder from a failed Create');
   assert.deepEqual(f.cloud.keysOf(id), []);

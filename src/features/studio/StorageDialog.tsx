@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useEscape } from '../../hooks/useEscape';
 import { ask, toast } from '../../components/ui/Ask';
-import { getStorage, removeIdleUploads, type StorageReport } from '../../lib/api';
+import { archiveUnusedUpload, getStorage, removeIdleUploads, type StorageReport } from '../../lib/api';
 import { formatBytes } from './Uploader';
 
 const IDLE_DAYS = 7;
@@ -12,9 +12,9 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 
 /**
  * Storage, opened from the Projects page's top bar. Admin-only: the server
  * refuses anyone else (routes/storage.js) and the button is hidden for them.
- * Shows what each project stores, finished uploads nothing uses (listed only,
- * never deleted here), and unfinished uploads, which can be removed once
- * they've been idle for a week.
+ * Shows what each project stores, finished uploads nothing uses (each can be
+ * archived on the server, then removed), and unfinished uploads, which can be
+ * removed once they've been idle for a week.
  */
 export function StorageDialog({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
@@ -40,6 +40,25 @@ export function StorageDialog({ onClose }: { onClose: () => void }) {
       const n = r?.removed.length ?? 0;
       toast(n ? `Removed ${n} unfinished upload${n === 1 ? '' : 's'}.` : `No upload was idle for ${IDLE_DAYS} days or more.`);
       if (r?.kept.length) setError(`Kept ${r.kept.length}: ${r.kept[0].reason}`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That didn’t work. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const archive = async (u: StorageReport['unused'][number]) => {
+    if (!(await ask({
+      title: `Archive and remove ${u.id}?`,
+      body: `Its ${u.files} file${u.files === 1 ? '' : 's'} (${formatBytes(u.bytes)}) are copied to the archive folder on the server and checked, then removed from storage. Nothing uses it now. It can be put back from the archive by hand.`,
+      action: 'Archive and remove', danger: true
+    }))) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await archiveUnusedUpload(u.id);
+      toast(`Archived ${u.id} (${formatBytes(r?.bytes ?? u.bytes)}) and removed it from storage.`);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That didn’t work. Try again.');
@@ -88,12 +107,12 @@ export function StorageDialog({ onClose }: { onClose: () => void }) {
                   <ul className="pl-team-list">
                     {report.unused.map((u) => (
                       <li key={u.id}>
-                        <span className="pl-team-who">{u.id} <span className="pl-sub">{u.uploadedAt ? `Uploaded ${day(u.uploadedAt)}${u.uploadedBy ? ` by ${u.uploadedBy}` : ''}` : 'Upload date not recorded'}</span></span>
-                        <span>{formatBytes(u.bytes)}</span>
+                        <span className="pl-team-who">{u.id} <span className="pl-sub">{u.uploadedAt ? `Uploaded ${day(u.uploadedAt)}${u.uploadedBy ? ` by ${u.uploadedBy}` : ''}` : 'Upload date not recorded'}{u.sameAs?.length ? `. Same files as ${u.sameAs.join(', ')}` : ''}</span></span>
+                        <span>{formatBytes(u.bytes)} <button className="pl-btn" disabled={busy} onClick={() => archive(u)}>Archive and remove</button></span>
                       </li>
                     ))}
                   </ul>
-                  <p className="pl-sub">Listed only: nothing here is deleted from this page. Usually a deleted space’s scan or a replaced photo.</p>
+                  <p className="pl-sub">Usually a deleted space’s scan, a replaced photo or an upload made twice. Archive and remove keeps a checked copy on the server first.</p>
                 </>
               ) : <p className="pl-sub">Every finished upload is in use.</p>}
 

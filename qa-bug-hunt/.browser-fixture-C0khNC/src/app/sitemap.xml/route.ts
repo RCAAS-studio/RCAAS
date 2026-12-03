@@ -1,0 +1,69 @@
+import { SERVER_API_URL, type GalleryItem } from '../../lib/api';
+import { projectToursHref, siteHref } from '../../lib/hosts';
+import { SITE_URL } from '../../lib/shareMeta';
+import { pageMeta } from '../../features/marketing/meta';
+
+/** The marketing pages, every published client website (/s/), and every
+ *  project's tour page (/t/). Single tours redirect to /tour, so they're left
+ *  out. Rebuilt hourly, so a new publish shows up without a deploy. A plain
+ *  route rather than app/sitemap.ts for the reason in robots.txt/route.ts. */
+export const revalidate = 3600;
+
+// The rcaas.tech pages (src/features/marketing): their own sitemap's list, plus the live tours and two policies.
+// Their privacy and terms pages are drafts marked noindex, so they're left out, as in their sitemap.
+const LISTED_PAGES = [
+  '/', '/services', '/industries', '/work', '/platform', '/how-we-work', '/learn', '/about', '/faq', '/contact', '/gallery',
+  '/industries/education', '/industries/filmmaking', '/industries/gaming', '/industries/government-municipalities',
+  '/industries/heritage-culture', '/industries/hospitality-tourism', '/industries/nonprofit-international-development',
+  '/industries/real-estate-architecture',
+  '/learn/3d-virtual-tour-vs-360-tour-vs-video', '/learn/planning-a-3d-experience-cost-and-timeline', '/learn/what-is-gaussian-splatting',
+  '/services/digital-twins', '/services/digital-twins/3d-laser-scanning', '/services/digital-twins/drone-mapping',
+  '/services/game-worlds-assets', '/services/immersive-experiences', '/services/immersive-experiences/3d-virtual-tours',
+  '/services/visual-storytelling',
+  '/cookies', '/security'
+];
+// Only what the page itself says is indexable: a draft (a guide or industry awaiting approval) is marked noindex by
+// pageMeta (which wants the slash form, as the route entries pass it), so it can never be advertised here while it tells search engines to skip it.
+const PAGES = LISTED_PAGES.filter((p) => !/noindex/i.test(pageMeta(p === '/' ? p : `${p}/`).robots ?? ''));
+// when the pages' words last changed: bump it with a copy edit (a search engine uses it to decide when to re-read)
+// The static export (GitHub Pages) serves and canonicalises every page with a trailing slash; the Node host
+// redirects to the slash-less form. The sitemap must list the form each host calls canonical.
+const TRAIL = process.env.NEXT_OUTPUT_EXPORT === '1' ? '/' : '';
+const PAGES_MODIFIED = '2026-11-16';
+
+async function get<T>(path: string): Promise<T[]> {
+  try {
+    const r = await fetch(`${SERVER_API_URL}${path}`, { next: { revalidate } });
+    return r.ok ? await r.json() : [];
+  } catch {
+    return []; // API down at build time: the marketing pages still go out
+  }
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+export async function GET() {
+  // The Pages export has no /s/ or /t/ routes (the workflow removes them), so it lists only the marketing pages,
+  // even when an API happens to be reachable while it is built.
+  const [sites, spaces] = process.env.NEXT_OUTPUT_EXPORT === '1' ? [[], []] : await Promise.all([
+    get<{ id: string; publishedAt: string | null }>('/api/sites'),
+    get<GalleryItem>('/api/gallery')
+  ]);
+  const hubs = new Map<string, string>();
+  for (const s of spaces) {
+    if (!s.propertyId) continue;
+    const prev = hubs.get(s.propertyId);
+    if (!prev || s.publishedAt > prev) hubs.set(s.propertyId, s.publishedAt);
+  }
+  const urls: { loc: string; lastmod?: string | null; priority: number }[] = [
+    ...PAGES.map((p) => ({ loc: `${SITE_URL}${p === '/' ? '' : p}${TRAIL}`, lastmod: PAGES_MODIFIED, priority: p === '/' ? 1 : p === '/learn/what-is-gaussian-splatting' ? 0.9 : 0.7 })),
+    ...sites.map((s) => ({ loc: siteHref(s.id, '', true), lastmod: s.publishedAt, priority: 0.8 })),
+    ...[...hubs].map(([id, d]) => ({ loc: projectToursHref(id, undefined, true), lastmod: d, priority: 0.6 }))
+  ];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((u) => `  <url><loc>${esc(u.loc)}</loc>${u.lastmod ? `<lastmod>${new Date(u.lastmod).toISOString()}</lastmod>` : ''}<priority>${u.priority}</priority></url>`).join('\n')}
+</urlset>
+`;
+  return new Response(xml, { headers: { 'Content-Type': 'application/xml; charset=utf-8' } });
+}

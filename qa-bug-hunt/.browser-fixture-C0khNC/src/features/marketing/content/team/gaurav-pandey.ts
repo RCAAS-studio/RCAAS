@@ -1,0 +1,13 @@
+import type { TeamMember } from './types';
+
+export const gauravPandey: TeamMember = {
+  slug: 'gaurav-pandey',
+  order: 3,
+  name: 'Gaurav Pandey',
+  discipline: 'Engineering',
+  role: 'Geomatics Engineer',
+  bio: 'Gaurav is a geomatics engineer working in 3D Gaussian splatting, SLAM laser scanning, GIS and point cloud processing. He leads our technical work, from capture and processing to quality checks and delivery.',
+  linkedin: 'https://www.linkedin.com/in/gaurav-pandey-8ab880328',
+  photo: '/images/team/panduram.jpg',
+  knowsAbout: ['3D Gaussian splatting', 'SLAM laser scanning', 'GIS', 'Point cloud processing'],
+};

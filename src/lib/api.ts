@@ -456,12 +456,16 @@ export const removeTeammate = (id: string) =>
 export type StorageReport = {
   driver: 'local' | 's3'; totalBytes: number; totalFiles: number;
   projects: { id: string; title: string | null; assets: number; bytes: number }[];
-  unused: { id: string; files: number; bytes: number; uploadedAt: string | null; uploadedBy: string | null }[];
+  /** `sameAs`: other uploads with exactly the same files (checksums), i.e. this one is a duplicate. */
+  unused: { id: string; files: number; bytes: number; uploadedAt: string | null; uploadedBy: string | null; sameAs?: string[] }[];
   ai: { month: string; calls: number; inputTokens: number; outputTokens: number; limit: number | null };
   unfinished: { id: string; ownerName: string | null; startedAt: string | null; lastActivityAt: string; stagedBytes: number; partialBytes: number; declaredBytes: number | null; finished: boolean }[];
 };
 export const getStorage = () => request<StorageReport>('/api/storage');
 /** Admin-only: remove unfinished uploads idle for at least `idleDays`. */
+/** Admin: copy an unused finished upload into the server's archive folder, check it, then remove it from storage. */
+export const archiveUnusedUpload = (assetId: string) =>
+  request<{ id: string; files: number; bytes: number; archivedTo: string }>('/api/storage/archive-unused', { method: 'POST', body: JSON.stringify({ assetId }) });
 export const removeIdleUploads = (idleDays: number) =>
   request<{ removed: { id: string; bytes: number }[]; kept: { id: string; reason: string }[] }>('/api/storage/remove-idle-uploads', { method: 'POST', body: JSON.stringify({ idleDays }) });
 /** "Forgot password": the server emails a reset link if the email has an account. */
