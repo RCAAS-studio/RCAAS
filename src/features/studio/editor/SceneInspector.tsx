@@ -11,6 +11,7 @@ import type { ViewerState } from "../../../@types/app.types";
 import { Section, Slider, Segmented, Toggle } from "./controls";
 import { FloorPlanSection } from './FloorPlanInspector';
 import { PlacementSection } from './PlacementSection';
+import { QualitySection } from './QualitySection';
 import type { Pose } from './types';
 
 /** The space's colour (sceneDoc lookFor): for a dull or yellow capture. Saved and published with it. */
@@ -48,6 +49,7 @@ export function WorldInspector({ state, pose, onBump, onPlanTool }: { state: Vie
       <NightSection sceneId={state.activeId} onBump={onBump} />
       <PlaceSection sceneId={state.activeId} onBump={onBump} />
       <FloorPlanSection sceneId={state.activeId} onPlanTool={onPlanTool} />
+      <QualitySection sceneId={state.activeId} />
       <ColourSection sceneId={state.activeId} />
       <ClaudeSection ed={state.editor} sceneId={state.activeId} pose={pose} onRename={(t) => { if (renameScene(state.activeId, t)) onBump(); }} />
 

@@ -1,8 +1,8 @@
 /** Spaces (scene documents): the studio’s list, load and save, publishing with numbered snapshots, version history, and the public reads of published spaces and their pictures. */
-import { Router } from 'express';
+import express, { Router } from 'express';
 import {
   listScenes, getScene, saveScene, publishChecks, readiness, publishScene, unpublishScene,
-  getPublishedScene, revertToPublished, listPublished, setSceneProperty, listVersions, restoreVersion
+  getPublishedScene, revertToPublished, listPublished, setSceneProperty, listVersions, restoreVersion, deleteScene
 } from '../store.js';
 import { requireEditorSession } from '../middleware/auth.js';
 import { sceneGuard, optionalSession, visibleScenes, mayWorkOnScene } from '../access.js';
@@ -184,6 +184,15 @@ scenesRouter.post('/:id/property', requireEditorSession, sceneGuard, wrap(async 
   res.json(result);
 }));
 
+// Delete one space (draft and published versions; its tour goes offline). The project
+// and its other spaces stay; the scan file stays for the Storage panel.
+scenesRouter.delete('/:id', requireEditorSession, sceneGuard, wrap(async (req, res) => {
+  const gone = await deleteScene(req.params.id);
+  if (!gone) return notFound(res, req.params.id);
+  await record(req, gone.propertyId, 'deleted a space', gone.title);
+  res.json(gone);
+}));
+
 // The studio's space list: only the spaces your projects allow. (Visitors
 // never needed it: the tour and gallery read published copies. It was public
 // until 2026-09-27, which listed everyone's drafts to anyone.)
@@ -209,9 +218,21 @@ scenesRouter.get('/:id', requireEditorSession, sceneGuard, async (req, res, next
   }
 });
 
+/** A space's save carries its views' pictures (data URLs, up to ~300 KB each before 2026-12-03),
+ *  so it gets more room than the 2 MB every other body gets (index.js). Read only once signed in.
+ *  Under IIS's default 30,000,000-byte request filter and Cloudflare's 100 MB. */
+export const SCENE_JSON_MAX = '16mb';
+const sceneJson = express.json({ limit: SCENE_JSON_MAX });
+const sceneBody = (req, res, next) => sceneJson(req, res, (err) => {
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: `This space is over ${SCENE_JSON_MAX.replace('mb', ' MB')} to save, almost always from its views' pictures. Delete some camera tracks, or retake their pictures (they are smaller now), then save again.` });
+  }
+  next(err);
+});
+
 // Editor save. Session-auth only for now — add embed-token write scoping if
 // the editor ever needs to save from an embedded context (it doesn't today).
-scenesRouter.put('/:id', requireEditorSession, sceneGuard, wrap(async (req, res) => {
+scenesRouter.put('/:id', requireEditorSession, sceneBody, sceneGuard, wrap(async (req, res) => {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({ error: 'Request body must be a scene JSON document.' });
     }

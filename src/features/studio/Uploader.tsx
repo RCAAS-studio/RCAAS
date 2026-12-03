@@ -11,7 +11,7 @@ import type { SplatVariant } from '../../@types/scene.types';
 import type { UpChoice } from './modelConvert';
 import './uploader.css';
 
-interface SlotState {
+export interface SlotState {
   status: 'idle' | 'uploading' | 'done' | 'error';
   fileCount?: number;
   progress?: UploadProgress;
@@ -21,7 +21,7 @@ interface SlotState {
   error?: string;
 }
 
-const IDLE: SlotState = { status: 'idle' };
+export const IDLE: SlotState = { status: 'idle' };
 
 /** Files a picker offers: an LCC export's index and zip, a 3D model and the
  *  .mtl, .bin and textures it names. */
@@ -63,8 +63,8 @@ export function ModelNote({ result }: { result: UploadResult }) {
 
 const VARIANT_COPY: Record<VariantTier, { label: string; hint: string }> = {
   high: { label: 'High', hint: 'Full-fidelity export, or a 3D model (FBX, OBJ, PLY, GLB). Required.' },
-  medium: { label: 'Medium', hint: 'Optional — falls back to High if missing.' },
-  low: { label: 'Low', hint: 'Optional — falls back to Medium, then High.' }
+  medium: { label: 'Medium', hint: 'Optional: the same capture exported again from Lixel Studio at a lower density, for ordinary laptops. Without it they load High.' },
+  low: { label: 'Low', hint: 'Optional: a lighter export still, for phones and integrated graphics. Without it they load Medium, then High.' }
 };
 
 export function slugify(title: string): string {
@@ -266,7 +266,7 @@ function SignIn({ error, onSignedIn }: { error: string; onSignedIn: () => void }
 
 /* -------------------------------------------------------------------- */
 
-function VariantSlot({ tier, state, onFiles, off = false }: {
+export function VariantSlot({ tier, state, onFiles, off = false }: {
   tier: VariantTier; state: SlotState; onFiles: (files: StagedFile[]) => void;
   /** A 3D-model space has one model, no lower-density variants. */
   off?: boolean;

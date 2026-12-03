@@ -67,7 +67,11 @@ app.use((req, res, next) => {
   next();
 });
 app.use(cookieParser());
-app.use(express.json({ limit: '2mb' })); // scene JSON docs are small; thumbs are data URLs, so give this some room
+// 2 MB for every JSON body, except a space's save (PUT /api/scenes/:id): its views' pictures are
+// data URLs, and a space with many views went past 2 MB ("request entity too large" on publish,
+// which saves first). That route reads its own body, larger, after sign-in (routes/scenes.js).
+const json = express.json({ limit: '2mb' });
+app.use((req, res, next) => (req.method === 'PUT' && /^\/api\/scenes\/[^/]+\/?$/.test(req.path) ? next() : json(req, res, next)));
 
 // In development it says which copy of the API this is, so a new one (or
 // scripts/dev.mjs) can recognise and stop a copy an editor left running.

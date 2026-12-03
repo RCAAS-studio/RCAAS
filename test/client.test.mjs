@@ -131,7 +131,7 @@ test('asset:// references resolve through the asset route', () => {
   assert.equal(resolveAsset(undefined), null);
 });
 
-test('manual and URL quality overrides are ignored; auto detection decides the tier', () => {
+test('the visitor’s own quality pick wins; without one, auto detection decides the tier', () => {
   const prevDocument = globalThis.document;
   const prevNavigator = globalThis.navigator;
   const prevMatchMedia = globalThis.matchMedia;
@@ -160,16 +160,30 @@ test('manual and URL quality overrides are ignored; auto detection decides the t
       removeItem: (k) => { delete globalThis.localStorage.store[k]; }
     }});
 
+    assert.deepEqual([resolveInitialTier().tier, resolveInitialTier().source], ['high', 'manual'], 'their pick');
+    globalThis.localStorage.removeItem('splatspace.tier.manual');
     const resolved = resolveInitialTier();
-    assert.equal(resolved.tier, 'low');
-    assert.notEqual(resolved.source, 'manual');
-    assert.notEqual(resolved.source, 'url');
+    assert.equal(resolved.tier, 'low', 'a 4-core, 4 GB touch device');
+    assert.equal(resolved.source, 'guess');
   } finally {
     if (prevDocument === undefined) delete globalThis.document; else Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDocument });
     if (prevNavigator === undefined) delete globalThis.navigator; else Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
     if (prevMatchMedia === undefined) delete globalThis.matchMedia; else Object.defineProperty(globalThis, 'matchMedia', { configurable: true, value: prevMatchMedia });
     if (prevLocalStorage === undefined) delete globalThis.localStorage; else Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: prevLocalStorage });
   }
+});
+
+test('each device tier loads its own lighter export, else the next one up, never a lighter one', async () => {
+  const { variantFor, lighterVariants } = await import('../src/features/scene/variants.ts');
+  const v = { assetId: 'ast_m', meta: 'm.lcc2' };
+  assert.equal(variantFor({}, 'low'), 'high', 'no lighter exports: everyone loads the scan');
+  assert.equal(variantFor({ variants: { medium: v } }, 'low'), 'medium');
+  assert.equal(variantFor({ variants: { medium: v, low: v } }, 'low'), 'low');
+  assert.equal(variantFor({ variants: { low: v } }, 'medium'), 'high', 'a laptop never gets the phone export');
+  assert.equal(variantFor({ variants: { medium: v, low: v } }, 'high'), 'high');
+  const doc = { splat: { format: 'lcc2', variants: { high: v, medium: v, low: { assetId: 'local:x', meta: 'a' } } } };
+  assert.deepEqual(lighterVariants(doc), { medium: v }, 'legacy local: placeholders are no export');
+  assert.deepEqual(lighterVariants({ splat: { format: 'glb', variants: { high: v, medium: v } } }), {}, 'only LCC has lighter exports');
 });
 
 /* ---- 3D-model spaces: the model handle must answer like the SDK's ---- */
@@ -278,7 +292,7 @@ test('every tour string has a Nepali and a Chinese translation', async () => {
   const { DICT, translate } = await import('../src/lib/i18n.ts');
   const { PHONE_WRONG, EMAIL_WRONG } = await import('../src/lib/contactRules.ts');
   const { readFileSync } = await import('node:fs');
-  const files = ['tour/Viewer', 'enquiry/EnquiryPanel', 'tour/FloorMap', 'booking/BookingCard', 'scene/TouchControls', 'hotspots/HotspotMarkers', 'booking/TableCard', 'booking/RoomCard', 'tour/ConciergePanel']
+  const files = ['tour/Viewer', 'enquiry/EnquiryPanel', 'tour/FloorMap', 'booking/BookingCard', 'scene/TouchControls', 'hotspots/HotspotMarkers', 'booking/TableCard', 'booking/RoomCard', 'tour/ConciergePanel', 'scene/renderLoop']
     .map((f) => readFileSync(new URL(`../src/features/${f}.tsx`, import.meta.url), 'utf8'));
   const keys = new Set(files.flatMap((src) => [...src.matchAll(/\bt[r]?\('([^']+)'/g)].map((m) => m[1])));
   // passed to t() through a variable

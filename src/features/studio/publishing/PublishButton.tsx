@@ -153,11 +153,18 @@ function PublishPanel({ sceneId, onClose }: { sceneId: string; onClose: () => vo
         )}
         {info && hasUnsavedChanges(sceneId) && <p className="up-sub">This checks the saved space: save to include your latest changes.</p>}
 
+        {/* required: publish is refused until these are fixed; recommended: it publishes anyway */}
         {!!info?.blockers.length && (
-          <ul className="pub-list is-block">{info.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+          <>
+            <p className="pub-list-h">Must fix before publishing</p>
+            <ul className="pub-list is-block">{info.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+          </>
         )}
         {!!info?.warnings.length && (
-          <ul className="pub-list is-warn">{info.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+          <>
+            <p className="pub-list-h">Recommended (it publishes without them)</p>
+            <ul className="pub-list is-warn">{info.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+          </>
         )}
 
         <div className="pub-actions">

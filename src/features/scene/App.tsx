@@ -14,8 +14,8 @@ import { clearOrbitDistance, findFloorBelow, findStandingSpot, scanOf, surfaceDi
 import { useCameraDirector } from './useCameraDirector';
 import { useLccWalker } from './useLccWalker';
 import { spawnFor, setSessionSpawn, hydrateScenes, SCENE_BY_ID, firstScene, isPublicTour } from './scenes';
-import { hasWebGL2 } from './deviceTier';
-import { canvasDpr, detectTier } from './lccConfig';
+import { hasWebGL2, canvasDpr } from './deviceTier';
+import { detectTier, tierProfile } from './lccConfig';
 import { RenderPacer, GlLostNotice } from './renderLoop';
 import type { Tier } from '../../@types/config.types';
 import { EnquiryPanel } from '../enquiry/EnquiryPanel';
@@ -291,17 +291,17 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
 
   const editor = useMemo((): EditorApi => {
     const yaw = () => walkerRef.current?.yaw?.() ?? 0;
-    // a view's picture, with the space's colour on it as visitors see it
+    // a view's picture, with the space's colour on it as visitors see it. At most 640 px wide
+    // (2026-12-03): the whole canvas made ~300 KB pictures that ride in every save of the space.
     const snapshot = () => {
       try {
-        const src = gl.domElement, filter = src.style.filter;
-        if (!filter) return src.toDataURL('image/jpeg', 0.55);
+        const src = gl.domElement, k = Math.min(1, 640 / src.width);
         const c = document.createElement('canvas');
-        c.width = src.width; c.height = src.height;
+        c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
         const g = c.getContext('2d')!;
-        g.filter = filter;
-        g.drawImage(src, 0, 0);
-        return c.toDataURL('image/jpeg', 0.55);
+        g.filter = src.style.filter || 'none';
+        g.drawImage(src, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.7);
       } catch { return undefined; }
     };
     return {
@@ -525,14 +525,14 @@ export default function App({ property }: { property?: Property } = {}) {
   // CLAUDE.md §3 constraint 5 / §8.1 rule 1: no WebGL2, no splat attempt at
   // all — checked once, synchronously, before the SDK gets anywhere near it.
   const [webgl2] = useState(() => hasWebGL2());
-  // Tier decides dpr (lccConfig canvasDpr: the §8 table on desktop, a pixel
+  // Tier decides dpr (deviceTier canvasDpr: the §8 table on desktop, a pixel
   // budget on phones and tablets), starting from the same cached tier
   // useSceneManager loads with. A measured downgrade lowers it in place, once,
   // with no reload. Never above the screen's own ratio.
   const [quality, setQuality] = useState(() => ({ tier: detectTier(), dropped: false }));
   const onDowngrade = useCallback((tier: Tier) => setQuality({ tier, dropped: true }), []);
   const tierDpr = useMemo(() => typeof window === 'undefined' ? 1 : canvasDpr({
-    ...quality, deviceDpr: window.devicePixelRatio || 1, cssWidth: window.innerWidth, cssHeight: window.innerHeight, touch: isTouch
+    ...quality, tierDpr: tierProfile(quality.tier).dpr, deviceDpr: window.devicePixelRatio || 1, cssWidth: window.innerWidth, cssHeight: window.innerHeight, touch: isTouch
   }), [quality, isTouch]);
   // The visitor's HD toggle drops to 1× for weak devices or a hot laptop.
   const dpr = useUiConfig().hd === false ? 1 : tierDpr;

@@ -483,6 +483,10 @@ export const LAST_PROJECT_KEY = 'threedview.lastProject';
 export const moveSceneToProperty = (sceneId: string, propertyId: string | null) =>
   request(`/api/scenes/${sceneId}/property`, { method: 'POST', body: JSON.stringify({ propertyId }) });
 
+/** Deletes one space: its draft and published versions. The project and its scan file stay. */
+export const deleteScene = (sceneId: string) =>
+  request(`/api/scenes/${encodeURIComponent(sceneId)}`, { method: 'DELETE' });
+
 /* ---- publishing (§7.5) ---- */
 
 /** What visitors see. Resolves null when the space isn't published. */

@@ -30,6 +30,7 @@ import type { ViewerState } from '../../@types/app.types';
 import { DotVeil } from './DotVeil';
 import { withBase } from '../../lib/basePath';
 import { MeasureTool } from '../scene/MeasureTool';
+import { manualTier, setManualTier, clearManualTier } from '../scene/deviceTier';
 import './viewer.css';
 
 interface ViewerProps {
@@ -586,6 +587,29 @@ function TopChrome({ state, showBrand, brand, hd, canExit, panel, setPanel, book
   );
 }
 
+/** Automatic, or the visitor's own pick of quality (2026-12-03). A lower one loads the space's
+ *  lighter export when it has one and draws fewer pixels. The SDK renderer is a page singleton
+ *  (CLAUDE.md rule 6), so a change reloads the page. */
+function QualityPicker() {
+  const t = useT();
+  return (
+    <label className="vw-help-row vw-quality">
+      <span className="vw-help-k">{t('Quality')}</span>
+      <select defaultValue={manualTier() ?? 'auto'} title={t('The tour reloads at this quality.')} {...pointerPick}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === 'auto') clearManualTier(); else setManualTier(v as 'high' | 'medium' | 'low');
+          location.reload();
+        }}>
+        <option value="auto">{t('Automatic')}</option>
+        <option value="high">{t('High')}</option>
+        <option value="medium">{t('Medium')}</option>
+        <option value="low">{t('Low (faster)')}</option>
+      </select>
+    </label>
+  );
+}
+
 /** English, नेपाली or 中文 for the tour's own words (lib/i18n.ts). */
 function LangPicker({ className }: { className: string }) {
   const t = useT();
@@ -948,6 +972,7 @@ function HelpPanel({ walking, isTouch, onClose }: { walking: boolean; isTouch: b
       {rows.map(([k, v]) => (
         <p key={k} className="vw-help-row"><span className="vw-help-k">{t(k)}</span><span>{t(v)}</span></p>
       ))}
+      <QualityPicker />
       <button className="vw-pop-close" onClick={onClose}>{t('Close')}</button>
     </div>
   );

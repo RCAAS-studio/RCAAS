@@ -15,6 +15,7 @@ async function open(page: Page) {
   await expect.poll(() => page.evaluate('!!(window.__fx && window.__fx.ready)'), { timeout: 60000 }).toBe(true);
   await page.evaluate(`(() => {
     const f = window.__fx;
+    f.world.ready = true; f.world.slabs = [0];
     f.walkerCfg.mode = 'walk'; f.touch.enabled = false; f.touch.move.x = 0; f.touch.move.y = 0;
     f.setVisitorMode('walk'); f.setControls(true); f.setPos(0, 1.65, 3);
   })()`);
@@ -224,5 +225,61 @@ test.describe('visitor movement and keyboard focus', () => {
     await expect(field).toHaveValue('wasd wasd');
     const end = await pos(page);
     expect(Math.hypot(end[0] - start[0], end[2] - start[2])).toBeLessThan(0.01);
+  });
+});
+
+// Phase 2 (2026-12-01): floor snapping, idle drawing, context loss.
+test.describe('floor, idle drawing and context loss', () => {
+  test('placed under an upper storey and a roof, the visitor stands on the ground floor', async ({ page }) => {
+    await open(page);
+    await page.evaluate('window.__fx.world.slabs = [0, 3, 6]');
+    await fx(page, 'setPos(0, 1.65, 3)');
+    expect((await pos(page))[1]).toBeCloseTo(1.65, 2); // the old 8 m search stood it on the roof, 7.65
+  });
+
+  test('Walk holds still until the collision streams in, then stands on it', async ({ page }) => {
+    await open(page);
+    await page.evaluate('window.__fx.world.ready = false');
+    await fx(page, 'setPos(0, 1.65, 3)');
+    await fx(page, 'lift(2.2)');
+    await holdKey(page, 'w', 500);
+    await page.waitForTimeout(300);
+    const held = await pos(page);
+    expect(held[1]).toBeCloseTo(2.2, 2); // no fall through a floor that isn't there yet
+    expect(held[2]).toBeCloseTo(3, 2); // and no walking on nothing
+    await page.evaluate('window.__fx.world.ready = true');
+    await page.keyboard.press('Shift'); // any input draws the next frame
+    await expect.poll(async () => (await pos(page))[1], { timeout: 3000 }).toBeCloseTo(1.65, 2);
+    await holdKey(page, 'w', 400);
+    expect((await pos(page))[2]).toBeLessThan(3 - 0.3);
+  });
+
+  test('idle for 3 s it draws about 30 frames a second; any input brings back every frame', async ({ page }) => {
+    await open(page);
+    const rate = async (ms: number) => {
+      const a = await fx<number>(page, 'frames()');
+      await page.waitForTimeout(ms);
+      return ((await fx<number>(page, 'frames()')) - a) * 1000 / ms;
+    };
+    await page.waitForTimeout(500);
+    const busy = await rate(1000);
+    await expect.poll(() => fx<boolean>(page, 'idle()'), { timeout: 6000 }).toBe(true);
+    const idle = await rate(1500);
+    await page.keyboard.down('w');
+    const walking = await rate(800);
+    await page.keyboard.up('w');
+    console.log(`frames/s: active ${busy.toFixed(1)}, idle ${idle.toFixed(1)}, walking ${walking.toFixed(1)}`);
+    expect(idle).toBeLessThanOrEqual(32);
+    expect(idle).toBeGreaterThan(10); // still drawing: the SDK's update runs on every drawn frame
+    expect(walking).toBeGreaterThan(idle * 1.4);
+    expect(await fx<boolean>(page, 'idle()')).toBe(false);
+  });
+
+  test('a lost WebGL context says so and offers a reload, never a silent black screen', async ({ page }) => {
+    await open(page);
+    await fx(page, 'loseContext()');
+    const alert = page.getByRole('alert').filter({ hasText: 'The 3D view stopped' });
+    await expect(alert).toBeVisible();
+    await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible();
   });
 });

@@ -183,7 +183,10 @@ test('create and list properties', async () => {
   assert.equal(made.status, 201);
   assert.equal(made.json.id, 'basera-boutique-hotel');
 
-  assert.equal((await api('POST', '/api/properties', { title: 'Basera Boutique Hotel' })).status, 409, 'duplicate name');
+  const twin = await api('POST', '/api/properties', { title: 'Basera Boutique Hotel' });
+  assert.deepEqual([twin.status, twin.json.id, twin.json.title], [201, 'basera-boutique-hotel-2', 'Basera Boutique Hotel'], 'same name, its own id');
+  assert.notEqual(twin.json.storagePrefix, made.json.storagePrefix, 'and its own storage folder');
+  assert.equal((await api('DELETE', '/api/properties/basera-boutique-hotel-2')).status, 200);
   assert.equal((await api('POST', '/api/properties', { title: '   ' })).status, 400, 'blank name');
   assert.equal((await api('POST', '/api/properties', { title: '!!!' })).status, 400, 'no letters');
   assert.equal((await api('POST', '/api/properties', { title: 'x'.repeat(81) })).status, 400, 'too long');
@@ -469,6 +472,7 @@ test('a project\'s spaces and their files are only for people who can see the pr
   assert.equal((await api('PUT', '/api/scenes/private-lobby', { ...doc, title: 'Mine now' })).status, 403, 'cannot save over it');
   assert.equal((await api('POST', '/api/scenes/private-lobby/publish')).status, 403, 'cannot publish it');
   assert.equal((await api('POST', '/api/scenes/private-lobby/unpublish')).status, 403);
+  assert.equal((await api('DELETE', '/api/scenes/private-lobby')).status, 403, 'cannot delete it');
   assert.equal((await api('POST', '/api/scenes/private-lobby/property', { propertyId: null })).status, 403, 'cannot pull it out of the project');
   assert.equal((await api('PUT', '/api/scenes/outsider-room', sceneDoc('outsider-room', { propertyId: pid }))).status, 403, 'cannot file a space into it');
   assert.equal((await api('POST', `/api/assets/${assetId}/floorplan`)).status, 403, 'cannot redraw its plan');
@@ -515,6 +519,42 @@ test('deleting a project keeps its spaces, private to the one who deleted it', a
   assert.deepEqual([kept?.propertyId, kept?.ownerId], [null, owner.user.id]);
   cookie = other.cookie;
   assert.ok(!(await api('GET', '/api/scenes')).json.some((s) => s.id === 'closing-hall'));
+});
+
+test('a space with many large view pictures (over 2 MB) saves and publishes; other bodies stay at 2 MB', async () => {
+  // Mantra, 2026-12-03: eight views at ~300 KB each made the save before publish a 413
+  const thumb = `data:image/jpeg;base64,${'A'.repeat(300_000)}`;
+  const tracks = Array.from({ length: 8 }, (_, i) => ({ id: `view-${i}`, label: `View ${i}`, thumb, waypoints: [] }));
+  const doc = sceneDoc('big-views', { tracks });
+  assert.ok(JSON.stringify(doc).length > 2 * 1024 * 1024);
+  cookie = '';
+  assert.equal((await api('PUT', '/api/scenes/big-views', doc)).status, 401, 'not read before sign-in');
+  signIn();
+  const saved = await api('PUT', '/api/scenes/big-views', doc);
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  const published = await api('POST', '/api/scenes/big-views/publish');
+  assert.equal(published.status, 200, JSON.stringify(published.json));
+  assert.equal((await api('GET', '/api/scenes/big-views/published')).json.tracks.length, 8);
+  const huge = await api('PUT', '/api/scenes/big-views', sceneDoc('big-views', { tracks: Array.from({ length: 60 }, (_, i) => ({ ...tracks[0], id: `v${i}` })) }));
+  assert.equal(huge.status, 413);
+  assert.match(huge.json.error, /camera tracks/);
+  assert.equal((await api('POST', '/api/leads', { name: 'x'.repeat(2.5e6) })).status, 413, 'everything else keeps 2 MB');
+});
+
+test('deleting one space removes its draft and published versions, and keeps the project and its other spaces', async () => {
+  signIn();
+  const pid = (await api('POST', '/api/properties', { title: 'Trim Hotel' })).json.id;
+  await api('PUT', '/api/scenes/trim-gone', sceneDoc('trim-gone', { propertyId: pid }));
+  await api('PUT', '/api/scenes/trim-kept', sceneDoc('trim-kept', { propertyId: pid }));
+  await api('POST', '/api/scenes/trim-gone/publish');
+  await api('POST', '/api/scenes/trim-gone/publish');
+  assert.equal((await api('DELETE', '/api/scenes/trim-gone')).status, 200);
+  assert.equal((await api('GET', '/api/scenes/trim-gone')).status, 404);
+  assert.equal((await api('GET', '/api/scenes/trim-gone/published')).status, 404, 'its tour is offline');
+  assert.ok(!readdirSync(path.join(DATA, 'scenes')).some((f) => f.startsWith('trim-gone')), 'no snapshot left behind');
+  assert.ok((await api('GET', '/api/scenes')).json.some((s) => s.id === 'trim-kept'));
+  assert.equal((await api('GET', `/api/properties/${pid}`)).status, 200);
+  assert.equal((await api('DELETE', '/api/scenes/trim-gone')).status, 404);
 });
 
 test('an embed needs its space\'s key, a retired key stops working, and a site list is honoured', async () => {
@@ -1079,6 +1119,19 @@ test('a file that isn\'t a GLB, or a model that skipped conversion, is refused',
   assert.match(fin.json.error, /converted in the studio/);
 });
 
+test('lighter LCC versions are listed for the viewer and clear the publish warning; the full scan stays', async () => {
+  signIn();
+  const high = { assetId: 'ast_full', meta: 'full.lcc2' };
+  await api('PUT', '/api/scenes/tiers', sceneDoc('tiers', { splat: { format: 'lcc2', variants: { high } } }));
+  const warn = async () => (await api('GET', '/api/scenes/tiers/publish')).json.warnings.join(' ');
+  assert.match(await warn(), /No lighter versions/);
+  const medium = { assetId: 'ast_mid', meta: 'mid.lcc2' }, low = { assetId: 'ast_lite', meta: 'lite.lcc2' };
+  await api('PUT', '/api/scenes/tiers', sceneDoc('tiers', { splat: { format: 'lcc2', variants: { high, medium, low } } }));
+  assert.doesNotMatch(await warn(), /lighter versions/);
+  const listed = (await api('GET', '/api/scenes')).json.find((s) => s.id === 'tiers');
+  assert.deepEqual([listed.assetId, listed.variants], ['ast_full', { medium, low }]);
+});
+
 test('the scene list carries the format, and a large model gets a publish warning', async () => {
   signIn();
   const doc = (bytes) => sceneDoc('meshy', {
@@ -1089,7 +1142,7 @@ test('the scene list carries the format, and a large model gets a publish warnin
   assert.equal(listed.format, 'glb');
   const warn = (await api('GET', '/api/scenes/meshy/publish')).json.warnings.join(' ');
   assert.match(warn, /GLB model is 80 MB and loads whole/);
-  assert.doesNotMatch(warn, /medium or low variant/); // variants are an LCC thing
+  assert.doesNotMatch(warn, /lighter versions/); // variants are an LCC thing
 
   await api('PUT', '/api/scenes/meshy', doc(5e6));
   assert.doesNotMatch((await api('GET', '/api/scenes/meshy/publish')).json.warnings.join(' '), /loads whole/);

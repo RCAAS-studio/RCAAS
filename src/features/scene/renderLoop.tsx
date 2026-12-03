@@ -8,8 +8,8 @@ import { useT } from '../../lib/i18n';
 /**
  * Idle pacing. The Canvas runs frameloop="demand" and this keeps it drawing
  * every frame while anything happens: input, the camera moving, a load, a
- * flight, a 360 video. After IDLE_MS of nothing it draws on a timer at about
- * IDLE_FPS instead of 60+, so a visitor reading a hotspot card doesn't keep
+ * flight, a 360 video. After IDLE_MS of nothing it draws on a timer at most
+ * IDLE_FPS (22 measured in headless Chrome) instead of 60+, so a visitor reading a hotspot card doesn't keep
  * the GPU flat out. It never stops: LCCRender.update() still runs on every
  * drawn frame (streaming, LOD, sort), only less often while nothing moves,
  * and any input draws the next frame at once. Not measured on a phone yet.

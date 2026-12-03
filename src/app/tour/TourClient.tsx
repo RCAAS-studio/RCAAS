@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { checkEmbed, getGallery, getProjectTheme } from '../../lib/api';
 import { applyTheme } from '../../lib/uiConfig';
-import { hydrateScenes, limitTour } from '../../features/scene/scenes';
+import { hydrateScenes, lighterVariants, limitTour } from '../../features/scene/scenes';
 import { loadSceneDoc } from '../../features/scene/sceneDoc';
 import type { ApiScene, SceneDoc } from '../../@types/scene.types';
 
@@ -30,6 +30,7 @@ const toApiScene = (d: SceneDoc & { tagline?: string; outdoor?: boolean }): ApiS
   unitScale: d.unitScale,
   assetId: d.splat?.variants?.high?.assetId,
   meta: d.splat?.variants?.high?.meta,
+  variants: lighterVariants(d),
   format: d.splat?.format,
   neighbours: d.neighbours,
   night: d.night ?? null,

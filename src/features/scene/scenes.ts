@@ -4,6 +4,9 @@
  * "local:<id>" doc still resolves to public/assets/rooms/<id>/.
  */
 import type { ApiScene, Scene, SpawnState } from '../../@types/scene.types';
+import type { Tier } from '../../@types/config.types';
+import { variantFor } from './variants';
+export { variantFor, lighterVariants } from './variants';
 import { assetUrl } from '../../lib/api';
 
 // Vite exposed this as import.meta.env.BASE_URL; Next has no built-in
@@ -122,15 +125,18 @@ export function spawnFor(sceneId: string): SpawnState {
  * asset — nothing is stored under it), so that prefix always falls back to
  * the legacy public/assets/rooms/ convention (§16) instead.
  */
-export function metaPath(sceneId: string): string {
+export function metaPath(sceneId: string, tier: Tier = 'high'): string {
   const s = SCENE_BY_ID[sceneId];
   if (!s) throw new Error(`[scenes] unknown scene "${sceneId}"`);
+  const v = variantFor(s, tier);
+  if (v !== 'high') return new URL(assetUrl(s.variants![v]!.assetId, s.variants![v]!.meta), location.origin).href;
   const meta = s.meta ?? META_FILE;
   if (s.assetId && !s.assetId.startsWith('local:')) {
     return new URL(assetUrl(s.assetId, meta), location.origin).href;
   }
   return new URL(`${ASSET_ROOT}/${sceneId}/${meta}`, location.origin).href;
 }
+
 
 /**
  * Overrides the list above with whatever the Node API (lib/api.js) reports,
@@ -163,6 +169,7 @@ export function hydrateScenes(apiScenes: ApiScene[] | null | undefined) {
       existing.assetId = s.assetId;
       if (typeof s.meta === 'string') existing.meta = s.meta;
     }
+    if (s.variants) existing.variants = s.variants;
     if (s.format) existing.format = s.format;
     if (Array.isArray(s.neighbours)) existing.neighbours = s.neighbours;
     if (s.propertyId !== undefined) existing.propertyId = s.propertyId;

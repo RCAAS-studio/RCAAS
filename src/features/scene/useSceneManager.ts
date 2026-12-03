@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LCCRender } from '../../vendor/sdk/lcc-web-sdk.js';
-import { SCENE_BY_ID, metaPath, spawnFor, firstScene } from './scenes';
+import { SCENE_BY_ID, metaPath, spawnFor, firstScene, variantFor } from './scenes';
 import { buildLoadOptions, tuneCameraForRoom, resolveTier } from './lccConfig';
 import { persistMeasuredTier, createQualityWatch, logTierLine } from './deviceTier';
 import { walkerCfg, scaleWalkerCfg } from './walkerConfig';
@@ -196,9 +196,10 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         // CLAUDE.md §8.1: one log line every load, tier + why. Also arms the
         // measured-downgrade monitor (sampled in the useFrame below): once per
         // visit, and only with something lower to fall to ('low' can still
-        // give up a phone's pixel budget, lccConfig canvasDpr).
-        logTierLine({ tier, guessed: resolved.guessed, downgraded: quality.current!.downgraded(), variant: tier });
-        quality.current!.arm(tier, tier !== 'low' || gl.getPixelRatio() > 1);
+        // give up a phone's pixel budget, deviceTier canvasDpr).
+        logTierLine({ tier, guessed: resolved.guessed, downgraded: quality.current!.downgraded(), variant: kind === 'lcc' ? variantFor(conf, tier) : 'high' });
+        // the visitor's own pick (the tour's Quality menu) is never downgraded behind their back
+        quality.current!.arm(tier, resolved.source !== 'manual' && (tier !== 'low' || gl.getPixelRatio() > 1));
 
         if (dev) {
           window.__LCC = LCCRender;
@@ -230,7 +231,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         entry.state = 'error';
         setFailed(true);
         setLoading(false);
-        console.error(`[scene] "${sceneId}" failed to load — ${metaPath(sceneId)}`);
+        console.error(`[scene] "${sceneId}" failed to load — ${metaPath(sceneId, tier)}`);
       };
 
       if (kind === 'mesh') {
@@ -238,8 +239,8 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         // (meshModel.ts); a 360 video, the same handle (panoModel.ts). Imported
         // on demand so LCC spaces never load either.
         (conf.format === 'video360'
-          ? import('./panoModel').then(({ loadPanoVideo }) => loadPanoVideo(metaPath(sceneId), onProgress))
-          : import('./meshModel').then(({ loadMeshModel }) => loadMeshModel(metaPath(sceneId), onProgress)))
+          ? import('./panoModel').then(({ loadPanoVideo }) => loadPanoVideo(metaPath(sceneId, tier), onProgress))
+          : import('./meshModel').then(({ loadMeshModel }) => loadMeshModel(metaPath(sceneId, tier), onProgress)))
           .then((model) => {
             if (current.current !== entry) { model.dispose(); return; } // superseded mid-load
             scene.add(model.root);
@@ -253,7 +254,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
       entry.renderer = LCCRender.load(
         buildLoadOptions({
           camera, scene, renderer: gl, canvas: gl.domElement, THREE,
-          dataPath: metaPath(sceneId),
+          dataPath: metaPath(sceneId, tier),
           modelMatrix: LCC_MODEL_MATRIX,
           appKey,
           visible: true,
@@ -264,7 +265,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         onError
       );
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- tierRef/resolved/downgradedRef are refs, stable identity
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tierRef/resolved/quality are refs, stable identity
     [scene, camera, gl, appKey, dev]
   );
 

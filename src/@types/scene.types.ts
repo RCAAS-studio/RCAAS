@@ -16,6 +16,8 @@ export interface Scene {
    *  through /api/assets/<id>/... instead of the legacy public/assets/rooms/
    *  convention. Unset for the two hand-authored demo scenes. */
   assetId?: string;
+  /** Lighter LCC exports of the same capture (2026-12-03): what medium and low devices load. */
+  variants?: LighterVariants;
   neighbours?: string[];
   /** Which client this space belongs to (§5.1). Null/absent = not filed yet. */
   propertyId?: string | null;
@@ -25,6 +27,8 @@ export interface Scene {
   building?: string;
   floor?: string;
 }
+
+export type LighterVariants = { medium?: { assetId: string; meta: string }; low?: { assetId: string; meta: string } };
 
 export interface SpawnState {
   spawn: [number, number, number];
@@ -41,6 +45,7 @@ export interface ApiScene {
   unitScale?: number;
   assetId?: string;
   meta?: string;
+  variants?: LighterVariants;
   format?: ModelFormat;
   neighbours?: string[];
   night?: string | null;

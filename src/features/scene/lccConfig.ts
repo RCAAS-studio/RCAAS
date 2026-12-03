@@ -58,31 +58,6 @@ export function resolveTier(): TierResolution {
 
 export const tierProfile = (tier: Tier = detectTier()) => TIERS[tier] ?? TIERS.medium;
 
-/**
- * Phones and tablets: megapixels of drawing buffer per tier. A fixed ratio
- * left a low-tier phone at 1× on a 2.5–3× screen (a third of its sharpness);
- * a budget gives a small phone more pixels and a big tablet no more than
- * before. Only ever raises the tier's ratio, never above the screen's own.
- */
-const TOUCH_BUDGET_MP: Record<Tier, number> = { low: 0.5, medium: 0.8, high: 1.2 };
-
-/**
- * The Canvas's device-pixel-ratio. Desktop (`touch` false): the tier's ratio,
- * capped by the screen, exactly as before. Touch: the larger of that and the
- * tier's pixel budget over the CSS viewport. `dropped`: the FPS monitor
- * measured this device too slow at the lowest tier, so it gets plain 1×.
- */
-export function canvasDpr({ tier, dropped = false, deviceDpr, cssWidth, cssHeight, touch }: {
-  tier: Tier; dropped?: boolean; deviceDpr: number; cssWidth: number; cssHeight: number; touch: boolean;
-}): number {
-  let dpr = (TIERS[tier] ?? TIERS.medium).dpr;
-  const area = cssWidth * cssHeight;
-  if (touch && !(dropped && tier === 'low') && area > 0) {
-    dpr = Math.max(dpr, Math.sqrt((TOUCH_BUDGET_MP[tier] * 1e6) / area));
-  }
-  return Math.min(dpr, deviceDpr || 1);
-}
-
 /* ------------------------------------------------------------------ */
 /* The config builder — documented options only                       */
 /* ------------------------------------------------------------------ */

@@ -327,6 +327,20 @@ export function markSaved(sceneId: string, sent: SceneDoc) {
   emit();
 }
 
+/** The space's uploaded versions (high, and lighter medium/low LCC exports). */
+export const splatFor = (sceneId: string) => serverDocs[sceneId]?.splat ?? null;
+
+/** Add or take away a lighter LCC export (2026-12-03). Laid on the loaded draft, so it shows as
+ *  an unsaved change and Save stores it with the rest; the full scan (high) is never touched. */
+export function setLighterVariant(sceneId: string, tier: 'medium' | 'low', variant: SplatVariant | null) {
+  const saved = serverDocs[sceneId];
+  if (!saved?.splat) return;
+  const variants = { ...saved.splat.variants };
+  if (variant) variants[tier] = variant; else delete variants[tier];
+  serverDocs[sceneId] = { ...saved, splat: { ...saved.splat, variants } };
+  emit();
+}
+
 /** Has the space's saved draft been read yet? Undo starts from it (history.ts). */
 export const docLoaded = (sceneId: string) => !!serverDocs[sceneId];
 

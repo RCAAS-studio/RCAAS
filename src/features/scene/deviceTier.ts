@@ -79,16 +79,16 @@ function writeStorage(key: string, value: unknown) {
   }
 }
 
-/** The app intentionally ignores manual overrides: quality should follow the
- * device's measured behaviour, not a user-selected "make it look better"
- * toggle. The API remains for compatibility, but it no longer changes the
- * auto-resolved tier.
- */
-export function setManualTier(_tier: Tier) {
-  // Intentionally ignored: the browser cannot reliably know a better tier than
-  // the measured performance, and force-setting to 'high' creates the exact
-  // regression this feature aims to avoid.
+/** The visitor's own pick in the tour's Quality menu (2026-12-03, the owner asked for one):
+ *  it wins over the guess and the measurement, and is never downgraded behind their back.
+ *  Applies from the next page load (the SDK renderer is a page singleton, CLAUDE.md rule 6). */
+export function setManualTier(tier: Tier) {
+  if (TIER_ORDER.includes(tier)) writeStorage(STORAGE_PREFIX + 'manual', tier);
 }
+export const manualTier = (): Tier | null => {
+  const t = readStorage(STORAGE_PREFIX + 'manual');
+  return TIER_ORDER.includes(t) ? t : null;
+};
 
 export function clearManualTier() {
   try { localStorage.removeItem(STORAGE_PREFIX + 'manual'); } catch { /* ignore */ }
@@ -116,8 +116,8 @@ export function guessTier(): Tier {
 }
 
 /* ------------------------------------------------------------------ */
-/* Resolve once per load from device measurement or a safe guess.        */
-/* Manual and URL overrides are intentionally ignored.                  */
+/* Resolve once per load: the visitor's pick, else device measurement,   */
+/* else a safe guess.                                                    */
 /* ------------------------------------------------------------------ */
 
 export function resolveInitialTier(): TierResolution {
@@ -126,6 +126,8 @@ export function resolveInitialTier(): TierResolution {
   const key = STORAGE_PREFIX + hashKey(deviceKey());
   const persisted = readStorage(key);
   const guessed = guessTier();
+  const manual = manualTier();
+  if (manual) return { tier: manual, guessed, source: 'manual', deviceStorageKey: key };
   if (persisted?.tier && TIER_ORDER.includes(persisted.tier)) {
     return { tier: persisted.tier, guessed, source: 'measured', deviceStorageKey: key };
   }
@@ -148,7 +150,7 @@ export function persistMeasuredTier(deviceStorageKey: string | undefined, tier: 
  * auto-upgrades (oscillating tiers reads as a bug to a visitor). The caller
  * arms it only when there is something lower to fall to (useSceneManager):
  * 'low' falls to 'low', which then gives up the phone pixel budget
- * (lccConfig canvasDpr).
+ * (canvasDpr).
  */
 export function createFpsMonitor({ tier, onDowngrade }: { tier: Tier; onDowngrade: (next: Tier, medianFps: number) => void }) {
   let samples: number[] = [];
@@ -196,7 +198,7 @@ export function createQualityWatch(onDowngrade: (next: Tier, medianFps: number) 
   let downgraded = false;
   return {
     reset() { monitor = null; space++; },
-    /** `canDrop`: there is something lower to show (lccConfig canvasDpr). */
+    /** `canDrop`: there is something lower to show (canvasDpr). */
     arm(tier: Tier, canDrop: boolean) {
       monitor = null;
       if (downgraded || !canDrop) return;
@@ -215,6 +217,33 @@ export function createQualityWatch(onDowngrade: (next: Tier, medianFps: number) 
     armed: () => !!monitor,
     downgraded: () => downgraded
   };
+}
+
+
+/**
+ * Phones and tablets: megapixels of drawing buffer per tier. A fixed ratio
+ * left a low-tier phone at 1× on a 2.5–3× screen (a third of its sharpness);
+ * a budget gives a small phone more pixels and a big tablet no more than
+ * before. Only ever raises the tier's ratio, never above the screen's own.
+ */
+const TOUCH_BUDGET_MP: Record<Tier, number> = { low: 0.5, medium: 0.8, high: 1.2 };
+
+/**
+ * The Canvas's device-pixel-ratio. Desktop (`touch` false): the tier's ratio
+ * (`tierDpr`, lccConfig's table),
+ * capped by the screen, exactly as before. Touch: the larger of that and the
+ * tier's pixel budget over the CSS viewport. `dropped`: the FPS monitor
+ * measured this device too slow at the lowest tier, so it gets plain 1×.
+ */
+export function canvasDpr({ tier, tierDpr, dropped = false, deviceDpr, cssWidth, cssHeight, touch }: {
+  tier: Tier; tierDpr: number; dropped?: boolean; deviceDpr: number; cssWidth: number; cssHeight: number; touch: boolean;
+}): number {
+  let dpr = tierDpr;
+  const area = cssWidth * cssHeight;
+  if (touch && !(dropped && tier === 'low') && area > 0) {
+    dpr = Math.max(dpr, Math.sqrt((TOUCH_BUDGET_MP[tier] * 1e6) / area));
+  }
+  return Math.min(dpr, deviceDpr || 1);
 }
 
 /* ------------------------------------------------------------------ */

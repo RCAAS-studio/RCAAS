@@ -732,6 +732,7 @@
 .pub-status.is-live .ed2-save-dot { background: #5BBF86; box-shadow: 0 0 0 3px rgba(91, 191, 134, 0.2); }
 .pub-list { margin: 0 0 12px; padding: 10px 12px 10px 28px; border-radius: var(--ed-r-sm); font-size: 12.5px; line-height: 1.5; }
 .pub-list li + li { margin-top: 4px; }
+.pub-list-h { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; color: var(--ed-text-dim); }
 .pub-list.is-block { color: var(--ed-danger); background: rgba(229, 120, 122, 0.1); border: 1px solid rgba(229, 120, 122, 0.45); }
 .pub-list.is-warn { color: #F2D29A; background: rgba(242, 196, 109, 0.08); border: 1px solid rgba(242, 196, 109, 0.3); }
 .pub-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

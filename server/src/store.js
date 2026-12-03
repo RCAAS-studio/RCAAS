@@ -62,6 +62,7 @@ export async function listScenes() {
     // public/assets/rooms/ convention (CLAUDE.md §2, §9).
     assetId: s.splat?.variants?.high?.assetId,
     meta: s.splat?.variants?.high?.meta,
+    variants: lighterVariants(s),
     // Which loader the client uses: the LCC SDK, or meshModel.ts for obj/ply.
     format: s.splat?.format ?? 'lcc2',
     neighbours: s.neighbours ?? [],
@@ -72,6 +73,18 @@ export async function listScenes() {
     building: typeof s.building === 'string' ? s.building.slice(0, 60) : '',
     floor: typeof s.floor === 'string' ? s.floor.slice(0, 60) : ''
   }));
+}
+
+/** A space's lighter LCC exports (medium, low), for devices that can't carry the full scan.
+ *  Only LCC streams variants; only ones with an asset and its index file count. */
+export function lighterVariants(doc) {
+  if ((doc.splat?.format ?? 'lcc2') !== 'lcc2') return {};
+  const out = {};
+  for (const tier of ['medium', 'low']) {
+    const v = doc.splat?.variants?.[tier];
+    if (typeof v?.assetId === 'string' && typeof v.meta === 'string' && !v.assetId.startsWith('local:')) out[tier] = { assetId: v.assetId, meta: v.meta };
+  }
+  return out;
 }
 
 /** Migrated on read (CLAUDE.md §5.3) — the file on disk is untouched until
@@ -150,13 +163,13 @@ export function publishChecks(doc) {
   const p = doc.spawn?.position;
   if (!Array.isArray(p) || p.length !== 3) blockers.push('Set a start view before publishing.');
   else if (p[0] === 0 && p[1] === 1.7 && p[2] === 3) {
-    warnings.push('The start view is still the default. Visitors may open facing a wall; set one in the Scene panel.');
+    warnings.push('The start view is still the default, so visitors may open facing a wall. Stand where they should arrive, then Scene panel → Start view → Set to current, and save.');
   }
   const v = doc.splat?.variants ?? {};
   const format = doc.splat?.format ?? 'lcc2';
   const streams = format === 'lcc2' || format === 'video360'; // a video streams by byte range too
-  if (format === 'lcc2' && high?.assetId && (!v.medium || !v.low)) {
-    warnings.push('No medium or low variant, so phones load the full model. It still works, just slower to first frame.');
+  if (format === 'lcc2' && high?.assetId && !v.medium && !v.low) {
+    warnings.push('No lighter versions, so laptops and phones load the full scan. It works, only slower. Add Medium and Low under Scene panel → Quality versions.');
   }
   // An OBJ/PLY doesn't stream: the whole file is the bytes to first frame,
   // and constraint 2 budgets that at 35 MB even on the high tier.
@@ -166,7 +179,7 @@ export function publishChecks(doc) {
       'so phones wait a long time or run out of memory. For a large space, upload the Lixel Studio LCC export instead: it streams.'
     );
   }
-  if (!doc.tracks?.length) warnings.push('No camera tracks, so the tour bar will be empty.');
+  if (!doc.tracks?.length) warnings.push('No camera tracks, so the tour bar has no views to fly to and the space has no picture in the gallery.');
 
   // §6.3: spoken content needs a text equivalent for the visitor who never unmutes.
   for (const h of doc.hotspots ?? []) {
@@ -213,6 +226,16 @@ export const unpublishScene = serialized('documents', async (id) => {
   const { publishedVersion, publishedAt, ...rest } = raw;
   await writeFileWhole(sceneFile(id), JSON.stringify({ ...rest, status: 'draft' }, null, 2));
   return { published: false, lastVersion: publishedVersion ?? null };
+});
+
+/** Delete a space: its draft and every published snapshot, so its tour goes offline.
+ *  Its uploaded scan stays (the Storage panel lists it as unused). Null if there was none. */
+export const deleteScene = serialized('documents', async (id) => {
+  const raw = await readRaw(sceneFile(id));
+  if (!raw) return null;
+  for (const { version } of await listVersions(id)) await fs.rm(sceneFile(id, version), { force: true });
+  await fs.rm(sceneFile(id), { force: true });
+  return { id, title: raw.title ?? id, propertyId: raw.propertyId ?? null };
 });
 
 /** The live published document, or null if the space isn't published. */
@@ -475,8 +498,11 @@ function cleanTitle(title) {
  *  account to own it — same as an old project's default, visible to all. */
 export const createProperty = serialized('documents', async (title, ownerId = null, kind = null) => {
   const clean = cleanTitle(title);
-  const id = propertyIdFor(clean);
-  if (!id) throw badRequest('Use at least one letter or number in the name.');
+  const base = propertyIdFor(clean);
+  if (!base) throw badRequest('Use at least one letter or number in the name.');
+  // Two projects may share a name (2026-12-03): the second "Mantra" gets the id mantra-2, its
+  // own storage folder, and is still called "Mantra" everywhere a person reads it.
+  const id = uniqueSlug(base, new Set((await listProperties()).map((p) => p.id)));
   const storagePrefix = uniqueSlug(storageSlug(clean) || id, await takenPrefixes());
   const doc = { id, version: 1, title: clean, storagePrefix, ownerId, members: [], staff: [], createdAt: new Date().toISOString(), ...(PLACE_KINDS.includes(kind) ? { kind } : {}) };
   await fs.mkdir(PROPERTIES_DIR, { recursive: true });
