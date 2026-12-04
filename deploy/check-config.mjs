@@ -28,9 +28,13 @@ export function checkConfig(web, api) {
   requireValue(web.NODE_ENV === 'production' && api.NODE_ENV === 'production', 'Both environment files need NODE_ENV=production.');
   requireValue(!web.NEXT_PUBLIC_BASE_PATH && !web.NEXT_OUTPUT_EXPORT && (!web.NEXT_DIST_DIR || web.NEXT_DIST_DIR === '.next'),
     'This VPS bundle requires a root-path server build in .next, without static export.');
-  requireValue(api.HOST === '127.0.0.1' && api.PORT === '4000', 'The API must use HOST=127.0.0.1 and PORT=4000.');
-  requireValue(api.DATA_DIR === 'C:/RCAAS/data' && api.ASSET_DIR === 'C:/RCAAS/assets',
-    'Use DATA_DIR=C:/RCAAS/data and ASSET_DIR=C:/RCAAS/assets with these service templates.');
+  requireValue(api.HOST === '127.0.0.1' && /^\d{2,5}$/.test(api.PORT ?? ''), 'The API must use HOST=127.0.0.1 (only the proxy reaches it) and a PORT number the proxy targets.');
+  // Live data outside any checkout (CLAUDE.md rule 9): a git pull there would act on git-tracked seed files.
+  const absolute = (p) => typeof p === 'string' && (path.win32.isAbsolute(p) || path.posix.isAbsolute(p));
+  const inCheckout = (p) => /[\\/]server[\\/]src[\\/]data[\\/]?$/i.test(p);
+  requireValue(absolute(api.DATA_DIR) && !inCheckout(api.DATA_DIR), 'DATA_DIR must be an absolute path outside the code checkout (not …/server/src/data).');
+  requireValue(api.ASSET_DRIVER !== 'local' || absolute(api.ASSET_DIR), 'With ASSET_DRIVER=local, ASSET_DIR must be an absolute path.');
+  if (!api.TRUST_PROXY) warnings.push('TRUST_PROXY is unset: behind Cloudflare, every visitor shares a Cloudflare address in the rate limits (server/.env.example).');
   const secretKeys = ['SESSION_SECRET', 'EMBED_TOKEN_SECRET', 'EDITOR_PASSWORD'];
   for (const key of secretKeys) {
     requireValue(typeof api[key] === 'string' && api[key].length >= 32 && !/change-me|example/i.test(api[key]),

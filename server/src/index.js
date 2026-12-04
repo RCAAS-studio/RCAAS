@@ -46,10 +46,12 @@ for (const [k, min] of [['SESSION_SECRET', 32], ['EMBED_TOKEN_SECRET', 32], ['ED
 // (Next on 3000, API on 4000; Next moves to 3001 by itself when 3000 is taken).
 const allowed = (req) => originAllowed(req.headers.origin, req.hostname, DEV);
 
-// Behind nginx on the same machine (deploy/nginx.conf), req.ip is the
-// visitor's, not 127.0.0.1 — or every rate limit would be one bucket shared
-// by everybody. Only a proxy on loopback is believed, so it can't be spoofed.
-app.set('trust proxy', 'loopback');
+// req.ip must be the visitor's, or every rate limit is one bucket shared by everybody. Only the
+// proxies listed are believed, so it can't be spoofed. Default: one on loopback (nginx, IIS ARR on
+// this machine). Behind Cloudflare, ARR passes on Cloudflare's edge address, so TRUST_PROXY lists
+// loopback plus Cloudflare's ranges (server/.env.example). /api/health in development shows the
+// address the API sees for you.
+app.set('trust proxy', process.env.TRUST_PROXY ? process.env.TRUST_PROXY.split(',').map((s) => s.trim()).filter(Boolean) : 'loopback');
 app.disable('x-powered-by');
 // Every answer: browsers take the declared type as given (no sniffing a
 // file into a page), send no full referrer to other sites, and never show
@@ -90,7 +92,7 @@ app.get('/api/health', async (req, res) => {
   } catch { failing.push('disk space unreadable'); }
   const ok = !failing.length;
   if (!ok) console.warn('[health]', failing.join('; '));
-  res.status(ok ? 200 : 503).json(DEV ? { ok, failing, service: 'rcaas-api', pid: process.pid, dir: HERE } : { ok });
+  res.status(ok ? 200 : 503).json(DEV ? { ok, failing, service: 'rcaas-api', pid: process.pid, dir: HERE, ip: req.ip } : { ok });
 });
 app.use('/api/scenes', scenesRouter);
 app.use('/api/scenes', studioAiRouter); // translate and suggest, with Claude

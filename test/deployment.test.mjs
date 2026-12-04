@@ -47,6 +47,7 @@ test('deployment gate rejects shipped placeholders and mismatched or unsafe prod
   assert.deepEqual(checkConfig(good.web, good.api).errors, []);
   for (const change of [
     { HOST: '0.0.0.0' }, { CLIENT_ORIGIN: 'https://different.test' }, { DATA_DIR: './server/src/data' },
+    { DATA_DIR: 'C:/Users/Administrator/Desktop/RCAAS/server/src/data' }, { ASSET_DIR: 'assets' },
     { SESSION_SECRET: 'change-me' }, { EMBED_TOKEN_SECRET: good.api.SESSION_SECRET }, { ASSET_DRIVER: 's3' }
   ]) assert.ok(checkConfig(good.web, { ...good.api, ...change }).errors.length);
   assert.ok(checkConfig({ ...good.web, NEXT_OUTPUT_EXPORT: '1' }, good.api).errors.length);

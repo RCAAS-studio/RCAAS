@@ -188,11 +188,12 @@ export function createS3Driver(env = process.env, { folderOf = async () => null 
     },
 
     /** Every asset in the bucket, either layout: id -> { files, bytes }, from one listing. */
-    async inventory() {
+    /** Bytes per asset id; objects that are no asset's go into `strays` if given (storage-inventory.js). */
+    async inventory(strays) {
       const out = new Map();
       for (const { key, bytes } of await listObjects('')) {
         const id = idOf(key);
-        if (!id) continue;
+        if (!id) { strays?.push({ key, bytes }); continue; }
         const entry = out.get(id) ?? { files: 0, bytes: 0 };
         entry.files += 1; entry.bytes += bytes; out.set(id, entry);
       }

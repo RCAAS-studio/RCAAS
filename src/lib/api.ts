@@ -101,8 +101,16 @@ export const getScenes = () => request<ApiScene[]>('/api/scenes');
 export const getScene = (id: string) => request<SceneDoc>(sceneKey(id), {}, sceneKey(id));
 
 /** Editor-only — requires a signed-in session (see login()). */
-export const saveScene = (id: string, doc: SceneDoc, { createOnly = false }: { createOnly?: boolean } = {}) =>
-  request(sceneKey(id), { method: 'PUT', body: JSON.stringify(doc), ...(createOnly ? { headers: { 'If-None-Match': '*' } } : {}) }, sceneKey(id));
+/** The API's limit for one space's save (server routes/scenes.js SCENE_JSON_MAX). Checked here too:
+ *  past ~4 MB the API refuses before reading, and IIS ARR then answers a bare 500 without its sentence. */
+export const SCENE_SAVE_MAX_BYTES = 16 * 1024 * 1024;
+export function saveScene(id: string, doc: SceneDoc, { createOnly = false }: { createOnly?: boolean } = {}) {
+  const body = JSON.stringify(doc);
+  if (new TextEncoder().encode(body).length > SCENE_SAVE_MAX_BYTES) {
+    return Promise.reject(new ApiError('This space is over 16 MB to save, almost always from its views’ pictures. Delete some camera tracks, or retake their pictures (they are smaller now), then save again.', 413));
+  }
+  return request(sceneKey(id), { method: 'PUT', body, ...(createOnly ? { headers: { 'If-None-Match': '*' } } : {}) }, sceneKey(id));
+}
 
 /** Claude in the studio (server routes/studioAi.js): hotspot words in Nepali and Chinese. */
 export const translateHotspots = (sceneId: string, items: { id: string; label: string; text?: string; caption?: string }[]) =>

@@ -75,3 +75,6 @@ media-src/
 
 # The rcaas.tech pages' compiled Tailwind (npm run css:rcaas; built before dev and build)
 src/features/marketing/rcaas.out.css
+
+# Local QA scratch (disposable browser-fixture checkouts). Never commit or deploy.
+qa-bug-hunt/

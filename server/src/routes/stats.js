@@ -14,7 +14,7 @@
 import { Router } from 'express';
 import express from 'express';
 import { getProperty, getPublishedScene } from '../store.js';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { hmacKey, keyMatches } from '../pastedKeys.js';
 import { count, countConversion, INTENTS, cleanSource } from '../stats.js';
 import { rateLimiter } from '../rateLimit.js';
 
@@ -57,7 +57,7 @@ statsRouter.post('/', express.text({ type: () => true, limit: '2kb' }), async (r
 });
 
 /** A project's conversion link key (2026-11-01): fixed per project, so the hotel pastes it once. */
-export const conversionKey = (pid) => createHmac('sha256', process.env.SESSION_SECRET || 'dev-only-secret').update(`conversion:${pid}`).digest('base64url').slice(0, 24);
+export const conversionKey = (pid) => hmacKey(process.env.SESSION_SECRET || 'dev-only-secret', `conversion:${pid}`);
 const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 // The hotel engine's thank-you page loads this 1×1 picture after a booking (a guest the tour sent
@@ -65,9 +65,10 @@ const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBR
 statsRouter.get('/conversion/:pid/:key.gif', async (req, res) => {
   try {
     const { pid, key } = req.params;
-    const want = Buffer.from(conversionKey(pid)), got = Buffer.from(String(key));
     if (!rateLimited(req.ip || req.socket?.remoteAddress || 'unknown') && /^[a-z0-9-]{1,80}$/i.test(pid)
-      && got.length === want.length && timingSafeEqual(got, want) && (await getProperty(pid))) {
+      // SESSION_SECRET_PREVIOUS: pixels pasted on hotels' engines keep counting after a rotation
+      && keyMatches(key, `conversion:${pid}`, [process.env.SESSION_SECRET || 'dev-only-secret', process.env.SESSION_SECRET_PREVIOUS])
+      && (await getProperty(pid))) {
       const ref = typeof req.query.ref === 'string' ? req.query.ref.trim().slice(0, 80) : '';
       // an engine that didn't fill its placeholder ("{booking_ref}") still counts, without a reference
       await countConversion(pid, /^\{.*\}$/.test(ref) ? '' : ref);

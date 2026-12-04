@@ -142,3 +142,15 @@ test('copy conflict preserves destination content and unsaved copied work', asyn
   assert.equal(doc.hotspotsFor(id).length, 2);
   assert.equal(doc.hasUnsavedChanges(id), true);
 });
+
+test('a space save over the API limit is refused before sending, with the reason', async () => {
+  const { saveScene, SCENE_SAVE_MAX_BYTES } = await import('../src/lib/api.ts');
+  const realFetch = globalThis.fetch;
+  let sent = 0;
+  globalThis.fetch = async () => { sent += 1; return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+  try {
+    const big = { id: 'big', title: 'x'.repeat(SCENE_SAVE_MAX_BYTES) };
+    await assert.rejects(saveScene('big', big), (e) => e.status === 413 && /over 16 MB/.test(e.message));
+    assert.equal(sent, 0, 'nothing sent to the server');
+  } finally { globalThis.fetch = realFetch; }
+});

@@ -12,7 +12,7 @@
  *   GET  /api/embed/check?space=&key=&from=   public: may this frame show it?
  */
 import { Router } from 'express';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { hmacKey, keyMatches } from '../pastedKeys.js';
 import { getEmbed, setEmbed } from '../store.js';
 import { requireEditorSession } from '../middleware/auth.js';
 import { sceneGuard } from '../access.js';
@@ -27,8 +27,7 @@ function secret() {
   return s;
 }
 
-export const embedKey = (sceneId, version) =>
-  createHmac('sha256', secret()).update(`${sceneId}\n${version}`).digest('base64url').slice(0, 24);
+export const embedKey = (sceneId, version) => hmacKey(secret(), `${sceneId}\n${version}`);
 
 /** "https://www.Basera.com/rooms" or "basera.com" -> "basera.com" */
 export function siteOf(s) {
@@ -62,9 +61,8 @@ embedRouter.get('/check', wrap(async (req, res) => {
   const key = String(req.query.key ?? '');
   const embed = /^[a-z0-9-]+$/i.test(space) ? await getEmbed(space) : null;
   if (!embed) return res.status(404).json({ ok: false, reason: 'unknown' });
-  const want = Buffer.from(embedKey(space, embed.version));
-  const got = Buffer.from(key);
-  if (got.length !== want.length || !timingSafeEqual(got, want)) return res.json({ ok: false, reason: 'key' });
+  // EMBED_TOKEN_SECRET_PREVIOUS: clients' pasted codes keep working after the secret is rotated
+  if (!keyMatches(key, `${space}\n${embed.version}`, [secret(), process.env.EMBED_TOKEN_SECRET_PREVIOUS])) return res.json({ ok: false, reason: 'key' });
   if (!siteAllowed(req.query.from, embed.sites, ownSites())) return res.json({ ok: false, reason: 'site' });
   res.json({ ok: true });
 }));
