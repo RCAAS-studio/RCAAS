@@ -763,7 +763,7 @@ test('tour visits and time are counted per space, and the monthly report adds en
   assert.equal((await api('GET', `/api/properties/${pid}/report`)).status, 401);
 });
 
-test('the report shows where visitors came from and what they looked at; Claude translates and suggests in the studio', async () => {
+test('the report shows where visitors came from and what they looked at; the studio has no Claude routes', async () => {
   signIn();
   const pid = (await api('POST', '/api/properties', { title: 'Source Inn' })).json.id;
   const hs = (id, label) => ({ id, type: 'text', label, position: [0, 1, 0], payload: { text: 'Open daily.' } });
@@ -789,23 +789,9 @@ test('the report shows where visitors came from and what they looked at; Claude 
   ]);
   assert.deepEqual(r.hotspots.map((h) => [h.label, h.opens, h.looked]).sort(), [['Bar', 0, 40], ['Stage', 0, 30]], 'looked at, though never opened');
 
-  // Claude in the studio: answers are kept to what was sent, nothing saved
-  modelReply = { items: [
-    { id: 'hs-stage', ne: { label: 'मञ्च', text: 'दैनिक खुला।', caption: 'not sent' }, zh: { label: '舞台', text: '每天开放。' } },
-    { id: 'made-up', ne: { label: 'x' }, zh: { label: 'y' } }
-  ] };
-  const t = await api('POST', '/api/scenes/source-hall/translate', { items: [{ id: 'hs-stage', label: 'Stage', text: 'Open daily.' }] });
-  assert.deepEqual(t.json, { items: [{ id: 'hs-stage', ne: { label: 'मञ्च', text: 'दैनिक खुला।' }, zh: { label: '舞台', text: '每天开放。' } }] });
-  assert.equal(texts.findLast((x) => x.url === '/anthropic').body.output_config.format.type, 'json_schema');
-  assert.equal((await api('POST', '/api/scenes/source-hall/translate', { items: [] })).status, 400);
-
-  modelReply = { title: 'Hall', tagline: 'A hall for events', hotspots: [{ label: 'Stage', text: 'A raised stage.', x: 1.7, y: 0.4 }] };
-  const sg = await api('POST', '/api/scenes/source-hall/suggest', { image: 'data:image/jpeg;base64,/9j/AAAA' });
-  assert.deepEqual(sg.json, { title: 'Hall', tagline: 'A hall for events', hotspots: [{ label: 'Stage', text: 'A raised stage.', x: 0.98, y: 0.4 }] });
-  assert.deepEqual(texts.findLast((x) => x.url === '/anthropic').body.messages[0].content[0].source, { type: 'base64', media_type: 'image/jpeg', data: '/9j/AAAA' });
-  assert.equal((await api('POST', '/api/scenes/source-hall/suggest', { image: 'https://example.test/view.jpg' })).status, 400);
-  cookie = '';
-  assert.equal((await api('POST', '/api/scenes/source-hall/suggest', { image: 'data:image/jpeg;base64,/9j/AAAA' })).status, 401);
+  // The studio's Claude tools were removed (2026-12-08): their routes are gone
+  assert.equal((await api('POST', '/api/scenes/source-hall/translate', { items: [{ id: 'hs-stage', label: 'Stage' }] })).status, 404);
+  assert.equal((await api('POST', '/api/scenes/source-hall/suggest', { image: 'data:image/jpeg;base64,/9j/AAAA' })).status, 404);
 });
 
 test('every published version is listed, and any one can be put live again', async () => {
@@ -2033,6 +2019,53 @@ test('a 360 camera video is a space: an MP4 in, streamed by byte range; raw INSV
   assert.equal((await api('PUT', '/api/scenes/lobby-360', doc)).status, 200);
   const pub = await api('GET', '/api/scenes/lobby-360/publish');
   assert.ok(!JSON.stringify(pub.json).includes('loads whole'), JSON.stringify(pub.json));
+});
+
+test('a 360 photo is a space: a 2:1 picture in; flat, small and fake pictures refused', async () => {
+  signIn();
+  // a PNG's header is all the server reads: signature, then IHDR width and height
+  const png = (w, h) => {
+    const b = Buffer.alloc(4000, 1);
+    b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4);
+    b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1');
+    b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+    return b;
+  };
+  const send = async (name, bytes) => {
+    const { json: { assetId } } = await api('POST', '/api/assets');
+    const r = await api('PUT', `/api/assets/${assetId}/files/chunk?relPath=${encodeURIComponent(name)}&offset=0`, bytes, { 'Content-Type': 'application/octet-stream' });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    return { assetId, fin: await api('POST', `/api/assets/${assetId}/finalize?kind=image360`) };
+  };
+  const ok = await send('lobby-360.png', png(6080, 3040));
+  assert.equal(ok.fin.status, 200, JSON.stringify(ok.fin.json));
+  assert.deepEqual([ok.fin.json.format, ok.fin.json.meta, ok.fin.json.width], ['image360', 'lobby-360.png', 6080]);
+  const flat = await send('flat.png', png(4000, 3000));
+  assert.equal(flat.fin.status, 400);
+  assert.match(flat.fin.json.error, /twice as wide/);
+  assert.equal((await send('tiny.png', png(1000, 500))).fin.status, 400, 'too small to look sharp');
+  assert.equal((await send('text.jpg', Buffer.from('not a picture at all, just words'))).fin.status, 400);
+
+  // The gallery by project: one entry per project, a scan shown once, unfiled spaces left out
+  const a = (await api('POST', '/api/properties', { title: 'Pano Gallery A' })).json.id;
+  const b = (await api('POST', '/api/properties', { title: 'Pano Gallery B' })).json.id;
+  const pano = { splat: { format: 'image360', variants: { high: { assetId: ok.assetId, meta: 'lobby-360.png' } } } };
+  await api('PUT', '/api/scenes/pano-a-lobby', sceneDoc('pano-a-lobby', { ...pano, propertyId: a, title: 'Lobby' }));
+  await api('PUT', '/api/scenes/pano-a-hall', sceneDoc('pano-a-hall', { propertyId: a, title: 'Hall', splat: { format: 'lcc2', variants: { high: { assetId: 'ast_pano_missing', meta: 'meta.lcc2' } } } }));
+  await api('PUT', '/api/scenes/pano-b-copy', sceneDoc('pano-b-copy', { ...pano, propertyId: b, title: 'Same picture, another name' }));
+  await api('PUT', '/api/scenes/pano-unfiled', sceneDoc('pano-unfiled', { title: 'No project', splat: { format: 'lcc2', variants: { high: { assetId: 'ast_pano_unfiled', meta: 'meta.lcc2' } } } }));
+  for (const id of ['pano-a-lobby', 'pano-a-hall', 'pano-b-copy', 'pano-unfiled']) assert.equal((await api('POST', `/api/scenes/${id}/publish`)).status, 200, id);
+  cookie = '';
+  const list = (await api('GET', '/api/gallery/projects')).json;
+  const pa = list.find((x) => x.id === a);
+  assert.ok(pa, 'project A is listed');
+  assert.deepEqual(pa.spaces.map((x) => [x.id, x.format, x.pending]).sort(), [['pano-a-hall', 'lcc2', true], ['pano-a-lobby', 'image360', false]]);
+  assert.deepEqual(pa.formats, { image360: 1, lcc2: 1 });
+  assert.ok(!list.some((x) => x.id === b), 'a scan already shown under project A is not shown again under B');
+  assert.ok(!list.some((x) => x.spaces.some((sp) => sp.id === 'pano-unfiled')), 'a space outside any project is not a public project');
+  assert.ok(!JSON.stringify(list).includes('scanFile'), 'file paths stay out of the list');
+  const hub = (await api('GET', `/api/gallery?property=${a}`)).json;
+  assert.equal(hub.find((x) => x.id === 'pano-a-hall').pending, true, 'its project page says the hall is coming');
 });
 
 test('forgot password: a known email gets a one-time link by email; an unknown one gets the same answer and no mail', async () => {

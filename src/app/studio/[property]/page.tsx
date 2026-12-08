@@ -11,6 +11,7 @@ import { useStudioSession } from '../../../features/auth/useStudioSession';
 import { Uploader } from '../../../features/studio/Uploader';
 import { ActivityDialog, EnquiriesDialog } from '../../../features/studio/ProjectDialogs';
 import { ThemeToggle } from '../../../components/ui/ThemeToggle';
+import { StudioAccount } from '../../../features/studio/StudioAccount';
 import type { ApiScene, Property } from '../../../@types/scene.types';
 import type { ProjectFeatures } from '../../../@types/config.types';
 import { QrCode } from '../../../features/studio/QrCode';
@@ -177,7 +178,7 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
             <span aria-hidden>/</span>
             <span className="ed2-crumb-here">{p.title}</span>
           </nav>
-          <span className="pl-top-actions"><ThemeToggle className="ed2-theme" /></span>
+          <span className="pl-top-actions"><ThemeToggle className="ed2-theme" /><StudioAccount /></span>
         </header>
 
         <section className="pl-body">
@@ -215,7 +216,7 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
             <button className="ph-space ph-space-add" onClick={() => setUploading(true)}>
               <span className="ph-add-mark" aria-hidden>＋</span>
               <span>{spaces.length ? 'Upload another space' : 'Upload the first space'}</span>
-              <span className="pl-sub">A Lixel Studio export, a 3D model or a 360° video</span>
+              <span className="pl-sub">A Lixel Studio export, a 3D model, 360° photos or a 360° video</span>
             </button>
           </div>
 

@@ -4,7 +4,7 @@ import { Fragment, useEffect, useReducer, useState } from 'react';
 import { projected } from './hotspotProjector';
 import { hotspotsFor, subscribeDoc } from '../scene/sceneDoc';
 import { SCENE_BY_ID, reachable } from '../scene/scenes';
-import { cardBox, nearestIds, showsCard } from './hotspotLayout';
+import { cardBox, nearestIds, showsCard, NEAR_DISTANCE } from './hotspotLayout';
 import { apiUrl, resolveAsset, safeUrl, type EventHall, type SiteBooking, type StayRoom } from '../../lib/api';
 import { bookableTable } from '../booking/booking';
 import { playClip, setMuted, stopClip, unlockAudio, useSound } from '../../lib/audio';
@@ -15,7 +15,9 @@ import { localized } from './localized';
 import './hotspots.css';
 
 /** How many hotspots show their card at once; the rest are rings until hovered. */
-const CARDS_AT_ONCE = 4;
+const CARDS_AT_ONCE = 4; // the studio's cards; visitors get labels (below)
+/** A marker this close to the middle of the screen is what the visitor is looking at: its name shows. */
+const AIM_PX = 90;
 
 const Speaker = () => (
   <svg className="hs-spk" viewBox="0 0 24 24" aria-hidden>
@@ -87,9 +89,44 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
   const live = mode === 'view' ? marks.filter((m) => { const x = byId.get(m.id); return x?.type !== 'portal' || reachable(x.payload?.sceneId); }) : marks;
   const shown = live.filter((m) => mode !== 'edit' || m.id !== moveId).map((m) => {
     const hs = byId.get(m.id);
-    const showCard = !(mode === 'edit' && moveId) && (showsCard(hs?.payload?.reveal, m.dist, carded.has(m.id)) || hover === m.id || (mode === 'edit' && m.id === selId));
+    const showCard = mode === 'edit' && !moveId && (showsCard(hs?.payload?.reveal, m.dist, carded.has(m.id)) || hover === m.id || m.id === selId);
     return { m, hs, box: showCard ? cardBox(m.x, m.y, w, h) : null };
   });
+
+  // Visitors (2026-12-08): no cards over the room. A marker shows its name as a small label when
+  // hovered or focused, when it is the one nearest the middle of the screen (what they aim at),
+  // or when its author asked (reveal: always, or near and close by). Tap opens it.
+  if (mode === 'view') {
+    const aimed = live.reduce<{ id: string; d: number } | null>((best, m) => {
+      const d = Math.hypot(m.x - w / 2, m.y - h / 2);
+      return d < AIM_PX && (!best || d < best.d) ? { id: m.id, d } : best;
+    }, null)?.id;
+    return (
+      <div className="hs-layer">
+        {shown.map(({ m, hs }) => {
+          const reveal = hs?.payload?.reveal;
+          const named = hover === m.id || aimed === m.id || reveal === 'always' || (reveal === 'near' && m.dist <= NEAR_DISTANCE);
+          const below = m.y < 110; // under the top chrome: put the name beneath
+          return (
+            <button
+              key={m.id}
+              className={`hs-ring hs-view${named ? ' is-named' : ''}${below ? ' is-below' : ''}`}
+              style={{ transform: `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px) translate(-50%, -50%)` }}
+              onClick={() => activate(m.id)}
+              onMouseEnter={() => setHover(m.id)}
+              onMouseLeave={() => setHover((v) => (v === m.id ? null : v))}
+              onFocus={() => setHover(m.id)}
+              onBlur={() => setHover((v) => (v === m.id ? null : v))}
+              aria-label={hs?.label ?? m.label}
+            >
+              <span className="hs-ring-dot"><HotspotIcon type={m.type} /></span>
+              <span className="hs-name" aria-hidden>{hs?.label ?? m.label}{hs?.payload?.audio && <Speaker />}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className="hs-layer">

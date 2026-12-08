@@ -112,8 +112,7 @@ export default function ReportPage({ params }: { params: Promise<{ property: str
     <div className="rp" style={style}>
       <div className="rp-controls">
         {/* plain <a>: the studio needs a full page load (§12) */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/studio">← Projects</a>
+        <a href={`/studio/${encodeURIComponent(id)}`}>← Project</a>
         <label>Month <input type="month" value={month} max={thisMonth()} onChange={(e) => setMonth(e.target.value)} /></label>
         <button onClick={() => window.print()}>Save as PDF</button>
       </div>

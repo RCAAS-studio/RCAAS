@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Footprints, Globe } from 'lucide-react';
+import { ArrowUpRight, Globe, ImageOff } from 'lucide-react';
 import { RoutePath } from '../types';
 import { pageShellClass } from '../components/ui';
-import { API_BASE_URL, getGallery, withoutNightVersions, type GalleryItem } from '../../../lib/api';
+import { API_BASE_URL, getGalleryProjects, type GalleryProject } from '../../../lib/api';
+import { projectToursHref, siteHref } from '../../../lib/hosts';
+import type { ModelFormat } from '../../../@types/scene.types';
 import { srcSetFor } from '../data/images';
 
-/* /gallery/: every space published from the studio (GET /api/gallery), then
- * the clients' own websites with a tour inside (GET /api/sites). Links are
- * plain <a>: the tour and /s/ sites are their own pages with their own looks. */
+/* /gallery/: one card per project (GET /api/gallery/projects), not one per
+ * space: a hotel's lobby, restaurant and hall are one project. A card opens
+ * the project's own page (/t/<project>), which lists its spaces; a project
+ * with a published website links to it from the same card. Links are plain
+ * <a>: the tour and websites are their own pages with their own looks. */
 
 type ClientSite = { id: string; title: string; line: string };
 
@@ -16,69 +20,102 @@ interface GalleryPageProps {
   onNavigate: (path: RoutePath) => void;
 }
 
-const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const dateFmt = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric' });
 
 async function clientSites(): Promise<ClientSite[]> {
   const res = await fetch(`${API_BASE_URL}/api/sites`);
   return res.ok ? res.json() : [];
 }
 
-const Card: React.FC<{ href: string; pic: string | null | undefined; title: string; line?: string | null; meta: string; cta: string; icon: React.ReactNode }> = ({
-  href,
-  pic,
-  title,
-  line,
-  meta,
-  cta,
-  icon,
-}) => (
-  <a
-    href={href}
-    className="group relative block rounded-xl overflow-hidden border border-zinc-200 bg-zinc-950 text-white shadow-xs transition-all hover:border-zinc-400"
-  >
-    <div className="relative aspect-16/10 w-full overflow-hidden bg-zinc-900">
-      {pic ? (
-        <img
-          loading="lazy"
-          decoding="async"
-          src={`${API_BASE_URL}${pic}`} srcSet={srcSetFor(`${API_BASE_URL}${pic}`)}
-          alt=""
-          className="h-full w-full object-cover object-center opacity-85 transition-transform duration-500 group-hover:scale-105 group-hover:opacity-100"
-        />
-      ) : (
-        <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-6xl font-bold font-display text-zinc-700">
-          {title.trim()[0]}
-        </span>
-      )}
-      <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/30 to-transparent" />
-      <div className="absolute top-4 right-4 text-xs font-mono">
-        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-accent/90 text-white text-[10px] uppercase font-semibold">
-          {icon}
-          {cta}
+const KIND_WORDS: Record<ModelFormat, [string, string]> = {
+  lcc2: ['3D scan', '3D scans'],
+  glb: ['3D model', '3D models'],
+  video360: ['360° video', '360° videos'],
+  image360: ['360° photo', '360° photos']
+};
+/** { lcc2: 3, image360: 1 } → "3 3D scans · 1 360° photo" */
+const whatsInside = (formats: GalleryProject['formats']) =>
+  (Object.entries(formats) as [ModelFormat, number][])
+    .map(([f, n]) => `${n} ${(KIND_WORDS[f] ?? ['space', 'spaces'])[n === 1 ? 0 : 1]}`)
+    .join(' · ');
+
+/** The cover, or a plain panel that says no picture is ready: never another project's. */
+const Cover: React.FC<{ src: string | null }> = ({ src }) =>
+  src ? (
+    <img
+      loading="lazy"
+      decoding="async"
+      src={`${API_BASE_URL}${src}`} srcSet={srcSetFor(`${API_BASE_URL}${src}`)}
+      alt=""
+      className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.03]"
+    />
+  ) : (
+    <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-zinc-500">
+      <ImageOff className="w-6 h-6" aria-hidden="true" />
+      <span className="text-[11px] font-mono uppercase tracking-wider">Preview coming soon</span>
+    </span>
+  );
+
+const ProjectCard: React.FC<{ project: GalleryProject; site: boolean }> = ({ project: p, site }) => {
+  const names = p.spaces.filter((s) => !s.pending).map((s) => s.title).filter(Boolean);
+  return (
+    <article className="group relative flex flex-col rounded-xl overflow-hidden border border-zinc-200 bg-white transition-colors hover:border-zinc-400">
+      <div className="relative aspect-16/10 w-full overflow-hidden bg-zinc-100">
+        <Cover src={p.cover} />
+        <span className="absolute top-3 left-3 inline-flex items-center px-2 py-0.5 rounded bg-white/90 text-[10px] font-mono uppercase tracking-wider font-semibold text-zinc-800">
+          {p.status === 'delivered' ? 'Completed' : 'In progress'}
         </span>
       </div>
-      <div className="absolute bottom-4 left-4 right-4">
-        <h3 className="text-xl sm:text-2xl font-semibold font-display text-white mb-1">{title}</h3>
-        {line && <p className="text-sm text-zinc-300 line-clamp-2">{line}</p>}
-        <p className="mt-2 text-[11px] font-mono text-zinc-400">{meta}</p>
+      <div className="flex flex-1 flex-col gap-2 p-5">
+        <h3 className="text-xl font-semibold font-display text-ink">
+          {/* the whole card opens the project: the link stretches over it */}
+          <a href={projectToursHref(p.id)} className="after:absolute after:inset-0 focus-visible:outline-none">
+            {p.title}
+          </a>
+        </h3>
+        {p.line && <p className="text-sm text-muted line-clamp-2">{p.line}</p>}
+        <p className="text-[11px] font-mono text-zinc-500">
+          {whatsInside(p.formats)}{p.updatedAt ? ` · updated ${dateFmt.format(new Date(p.updatedAt))}` : ''}
+        </p>
+        {p.spaces.some((s) => s.pending) && (
+          <p className="text-[11px] font-mono text-zinc-500">{p.spaces.filter((s) => s.pending).length} coming soon: still being prepared</p>
+        )}
+        {names.length > 0 && (
+          <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Spaces in this project">
+            {names.slice(0, 5).map((n, i) => (
+              <li key={i} className="px-2 py-0.5 rounded-full border border-zinc-200 text-xs text-zinc-600">{n}</li>
+            ))}
+            {names.length > 5 && <li className="px-2 py-0.5 text-xs text-zinc-500">+{names.length - 5} more</li>}
+          </ul>
+        )}
+        <div className="mt-auto pt-3 flex items-center gap-4 text-sm font-semibold">
+          <span className="inline-flex items-center gap-1 text-ink">
+            Explore the project <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+          </span>
+          {site && (
+            <a href={siteHref(p.id)} className="relative z-10 inline-flex items-center gap-1 text-zinc-600 hover:text-ink">
+              <Globe className="w-4 h-4" aria-hidden="true" /> Website
+            </a>
+          )}
+        </div>
       </div>
-      <ArrowUpRight className="absolute top-4 left-4 w-5 h-5 text-white/70 transition-colors group-hover:text-white" aria-hidden="true" />
-    </div>
-  </a>
-);
+    </article>
+  );
+};
 
 export const GalleryPage: React.FC<GalleryPageProps> = ({ onNavigate }) => {
-  const [items, setItems] = useState<GalleryItem[] | null | 'error'>(null);
+  const [projects, setProjects] = useState<GalleryProject[] | null | 'error'>(null);
   const [sites, setSites] = useState<ClientSite[]>([]);
 
   useEffect(() => {
-    getGallery()
-      .then((list) => setItems(withoutNightVersions(list ?? [])))
-      .catch(() => setItems('error'));
+    getGalleryProjects()
+      .then((list) => setProjects(list ?? []))
+      .catch(() => setProjects('error'));
     clientSites().then(setSites).catch(() => setSites([]));
   }, []);
 
-  const tours = Array.isArray(items) ? items : [];
+  const list = Array.isArray(projects) ? projects : [];
+  const spaceCount = list.reduce((n, p) => n + p.spaces.filter((s) => !s.pending).length, 0);
 
   return (
     <div className={pageShellClass}>
@@ -97,79 +134,34 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ onNavigate }) => {
           transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
           className="max-w-3xl mb-12 sm:mb-14"
         >
-          <span className="text-xs font-mono uppercase tracking-wider text-accent font-semibold block mb-2">Live tours</span>
+          <span className="text-xs font-mono uppercase tracking-wider text-accent-strong font-semibold block mb-2">Live tours</span>
           <h1 className="text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-ink font-display">
-            Rooms you can walk into right now
+            Places you can walk into right now
           </h1>
           <p className="mt-4 text-base sm:text-xl text-muted leading-relaxed">
-            Every space here is a live 3D tour, published from our studio. Pick one and walk in. Nothing to install.
+            Each project is a real place we captured, published from our studio. Open one to explore its spaces. Nothing to install.
           </p>
-          {tours.length > 0 && (
+          {list.length > 0 && (
             <p className="mt-6 text-xs font-mono text-zinc-500">
-              {tours.length} {tours.length === 1 ? 'space' : 'spaces'} open now
+              {list.length} {list.length === 1 ? 'project' : 'projects'} · {spaceCount} {spaceCount === 1 ? 'space' : 'spaces'} open now
             </p>
           )}
         </motion.div>
 
-        <section aria-label="Published tours" className="mb-20">
-          {items === null && <p className="text-sm text-muted">Loading the tours…</p>}
-          {items === 'error' && (
-            <p className="text-sm text-muted">The tours can&apos;t reach the tour server right now. Try again in a moment.</p>
+        <section aria-label="Projects" className="mb-20">
+          {projects === null && <p className="text-sm text-muted" role="status">Loading the projects…</p>}
+          {projects === 'error' && (
+            <p className="text-sm text-muted" role="alert">The tour server isn&apos;t answering right now. Try again in a moment.</p>
           )}
-          {Array.isArray(items) && items.length === 0 && (
-            <p className="text-sm text-muted">
-              Nothing is published yet. Open a space in the{' '}
-              <a href="/studio" className="underline underline-offset-2 hover:text-ink">
-                studio
-              </a>{' '}
-              and choose Publish.
-            </p>
+          {Array.isArray(projects) && projects.length === 0 && (
+            <p className="text-sm text-muted">No project is published yet. New tours appear here as soon as they go live.</p>
           )}
-          {tours.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-              {tours.map((g) => (
-                <Card
-                  key={g.id}
-                  href={`/tour?space=${encodeURIComponent(g.id)}`}
-                  pic={g.thumb}
-                  title={g.title}
-                  line={g.tagline}
-                  meta={`${g.trackCount} ${g.trackCount === 1 ? 'guided view' : 'guided views'} · published ${dateFmt.format(new Date(g.publishedAt))}`}
-                  cta="Walk in"
-                  icon={<Footprints className="w-3 h-3" aria-hidden="true" />}
-                />
-              ))}
+          {list.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {list.map((p) => <ProjectCard key={p.id} project={p} site={sites.some((s) => s.id === p.id)} />)}
             </div>
           )}
         </section>
-
-        {sites.length > 0 && (
-          <section aria-labelledby="gallery-sites" className="mb-20">
-            <div className="mb-6">
-              <span className="text-xs font-mono uppercase tracking-wider text-accent font-semibold block mb-1">Websites</span>
-              <h2 id="gallery-sites" className="text-2xl sm:text-3xl md:text-4xl font-bold text-ink font-display">
-                Their own websites
-              </h2>
-              <p className="mt-1 text-xs sm:text-sm text-muted">
-                Some places get a whole website from us: the tour inside it, and booking and enquiries beside it.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-              {sites.map((s) => (
-                <Card
-                  key={s.id}
-                  href={`/s/${encodeURIComponent(s.id)}`}
-                  pic={tours.find((g) => g.propertyId === s.id && g.thumb)?.thumb}
-                  title={s.title}
-                  line={s.line && s.line !== s.title ? s.line : null}
-                  meta={`rcaas.tech/s/${s.id}`}
-                  cta="Open the website"
-                  icon={<Globe className="w-3 h-3" aria-hidden="true" />}
-                />
-              ))}
-            </div>
-          </section>
-        )}
       </div>
     </div>
   );

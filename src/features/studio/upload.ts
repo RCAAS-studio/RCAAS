@@ -11,7 +11,7 @@
  * uploaded as one file and extracted server-side on finalize
  * (server/src/routes/assets.js), so the client never needs to look inside it.
  */
-import { ApiError, createAsset, initAssetFile, uploadAssetChunk, finalizeAsset, finalizeAudio, finalizeVideo360, type FinishOptions } from '../../lib/api';
+import { ApiError, createAsset, initAssetFile, uploadAssetChunk, finalizeAsset, finalizeAudio, finalizeVideo360, finalizeImage360, type FinishOptions } from '../../lib/api';
 import type { StagedFile, UploadProgress, UploadResult } from '../../@types/upload.types';
 import type { ConvertedModel, UpChoice } from './modelConvert';
 import { studioProperty } from '../scene/scenes';
@@ -205,7 +205,7 @@ export async function uploadVariant(
 /** Store an upload that was only checked (`hold`) in the project made for it: the New project
  *  dialog's first space. Its files go in that project's storage folder. Safe to call again. */
 export async function storeInProject(held: UploadResult, project: string, onProcessing?: () => void): Promise<UploadResult> {
-  const finalize = held.format === 'video360' ? finalizeVideo360 : finalizeAsset;
+  const finalize = held.format === 'video360' ? finalizeVideo360 : held.format === 'image360' ? finalizeImage360 : finalizeAsset;
   const stored = await finalize(held.assetId, { property: project, onProcessing });
   if (!stored) throw new Error('The server did not confirm the upload. Try again.');
   return { ...held, ...stored };
@@ -373,4 +373,38 @@ export async function uploadVideo360(file: File, onProgress: (p: UploadProgress)
   if (invalid) throw new Error(invalid);
   const relPath = file.name.replace(/[^A-Za-z0-9._-]+/g, '-');
   return sendFiles([{ relPath, file }], onProgress, finalizeVideo360, { project, hold });
+}
+
+/* ------------------------------------------------------------------ */
+/* 360 photo — one equirectangular JPEG/PNG/WebP as a space (2026-12-08) */
+/* ------------------------------------------------------------------ */
+
+export const isPanoImageFile = (name: string) => /\.(jpe?g|png|webp)$/i.test(name);
+export const PANO_IMAGE_MAX_BYTES = 60 * 1024 * 1024;
+
+/** Why this file can't be a 360 photo space, or null: the same rules as the server
+ *  (routes/assets.js checkImage360), checked before a 40 MB upload, not after it. */
+export async function checkImage360(file: File): Promise<string | null> {
+  if (!isPanoImageFile(file.name)) return `${file.name} isn’t a JPEG, PNG or WebP picture.`;
+  if (file.size > PANO_IMAGE_MAX_BYTES) return `${file.name} is ${(file.size / 1048576).toFixed(0)} MB. A 360 photo can be 60 MB at most: export it as a JPEG at quality 85–90.`;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch { return `${file.name} couldn’t be opened as a picture. Export it again as a JPEG.`; }
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (Math.abs(w / h - 2) > 0.04) return `${file.name} is ${w} × ${h}. A 360 photo is twice as wide as it is tall (equirectangular). Export it as a 360 photo, not a flat or fisheye one.`;
+    if (w < 2000) return `${file.name} is only ${w} px wide: it would look blurred all round. Use the camera's full-size export.`;
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Upload one 360 photo (resumes like any upload) as a space's picture. */
+export async function uploadImage360(file: File, onProgress: (p: UploadProgress) => void, project?: string | null): Promise<UploadResult> {
+  const invalid = await checkImage360(file);
+  if (invalid) throw new Error(invalid);
+  const relPath = file.name.replace(/[^A-Za-z0-9._-]+/g, '-');
+  return sendFiles([{ relPath, file }], onProgress, finalizeImage360, { project });
 }

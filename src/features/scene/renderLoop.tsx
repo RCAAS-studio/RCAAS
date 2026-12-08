@@ -16,6 +16,10 @@ import { useT } from '../../lib/i18n';
  */
 const IDLE_MS = 3000;
 const IDLE_FPS = 30;
+// Still idle after this long (reading a card, the tab left open): 10 frames a second is
+// enough to finish streaming, and spares a laptop's GPU and battery (2026-12-08).
+const DEEP_IDLE_MS = 20000;
+const DEEP_IDLE_FPS = 10;
 
 /** Read by the FPS monitor (useSceneManager): frames drawn on the idle timer say nothing about the device. */
 export const pacing = { idle: false };
@@ -54,7 +58,10 @@ export function RenderPacer({ busy }: { busy: boolean }) {
     }
     pacing.idle = !busyRef.current && now - activeAt.current > IDLE_MS;
     if (!pacing.idle) invalidate();
-    else if (!timer.current) timer.current = setTimeout(() => { timer.current = null; invalidate(); }, 1000 / IDLE_FPS);
+    else if (!timer.current) {
+      const fps = now - activeAt.current > DEEP_IDLE_MS ? DEEP_IDLE_FPS : IDLE_FPS;
+      timer.current = setTimeout(() => { timer.current = null; invalidate(); }, 1000 / fps);
+    }
   });
   return null;
 }

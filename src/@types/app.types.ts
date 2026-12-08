@@ -63,6 +63,10 @@ export interface ViewerState {
   ready: boolean;
   /** The current space's model didn't load (missing files, network error). */
   failed: boolean;
+  /** Why it failed: its scan isn't on the server yet, or anything else. */
+  failReason?: 'missing' | 'error' | null;
+  /** Load the open space again. */
+  retry?: () => void;
   unitScale: number;
   flying: boolean;
   viewpoints: Viewpoint[];

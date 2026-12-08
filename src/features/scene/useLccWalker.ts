@@ -202,8 +202,16 @@ export function useLccWalker({
       const t = e.changedTouches[0];
       touchLook.current = { id: t.identifier, x: t.clientX, y: t.clientY };
     };
+    let pinch = 0; // two fingers apart, px: a 360 space's zoom
     const onTouchMove = (e: TouchEvent) => {
       if (hotspotMove.dragging) return;
+      if (walkerCfg.pano && e.touches.length === 2) {
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        if (pinch) wheel.current += (pinch - d) * 4; // apart = zoom in, like the wheel rolled forward
+        pinch = d;
+        return;
+      }
+      pinch = 0;
       const tl = touchLook.current;
       if (!tl) return;
       for (const t of Array.from(e.changedTouches)) {
@@ -217,6 +225,7 @@ export function useLccWalker({
     };
     const onTouchEnd = (e: TouchEvent) => {
       lastTouchAt = performance.now();
+      if (e.touches.length < 2) pinch = 0;
       const tl = touchLook.current;
       if (tl && Array.from(e.changedTouches).some((t) => t.identifier === tl.id)) {
         touchLook.current = null;
@@ -429,6 +438,13 @@ export function useLccWalker({
       camera.updateMatrixWorld();
       LCCRender.update();
       return;
+    }
+
+    // A 360 photo or video has nowhere to walk: the wheel and a pinch zoom instead.
+    if (walkerCfg.pano && wheel.current) {
+      camera.fov = Math.min(90, Math.max(30, camera.fov * (1 + wheel.current * 0.001)));
+      camera.updateProjectionMatrix();
+      wheel.current = 0;
     }
 
     // Keep the camera clip range in step with the editor sliders / scene scale.

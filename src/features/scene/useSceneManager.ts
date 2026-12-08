@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LCCRender } from '../../vendor/sdk/lcc-web-sdk.js';
-import { SCENE_BY_ID, metaPath, spawnFor, firstScene, variantFor } from './scenes';
+import { SCENE_BY_ID, metaPath, spawnFor, firstScene, variantFor, isPanoFormat } from './scenes';
 import { buildLoadOptions, tuneCameraForRoom, resolveTier } from './lccConfig';
 import { persistMeasuredTier, createQualityWatch, logTierLine } from './deviceTier';
 import { walkerCfg, scaleWalkerCfg } from './walkerConfig';
@@ -66,8 +66,8 @@ export const LCC_MODEL_MATRIX = new THREE.Matrix4(
 export const MESH_MODEL_MATRIX = new THREE.Matrix4();
 
 /** Spaces loaded by our own code, not the XGRIDS SDK: a 3D model
- *  (meshModel.ts) or a 360 camera video (panoModel.ts). */
-const isMeshFormat = (f: string | undefined) => f === 'glb' || f === 'video360';
+ *  (meshModel.ts) or a 360 photo or video (panoModel.ts). */
+const isMeshFormat = (f: string | undefined) => f === 'glb' || f === 'video360' || f === 'image360';
 
 /**
  * Loads exactly ONE hotel scene at a time.
@@ -114,6 +114,9 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
   // its chrome up so the visitor can pick another space instead of staring
   // at a black screen with no way out.
   const [failed, setFailed] = useState(false);
+  // Why: the scan isn't on the server ('missing': not uploaded yet, or not copied here),
+  // or anything else ('error': network, a broken file). The tour says which (2026-12-08).
+  const [failReason, setFailReason] = useState<'missing' | 'error' | null>(null);
   // Surfaced as state (not read off the ref during render) so consumers
   // re-render when they land.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vendor SDK renderer handle
@@ -152,6 +155,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
       setRenderer(null);
       setReady(false);
       setFailed(false);
+      setFailReason(null);
       setLoading(true);
       setProgress(0);
 
@@ -182,7 +186,10 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         scaleWalkerCfg(u);
         // A 360 video is one point of view: look round, don't walk (the next
         // space's scaleWalkerCfg puts the speed back).
-        if (conf.format === 'video360') walkerCfg.speed = 0;
+        if (isPanoFormat(conf.format)) walkerCfg.speed = 0;
+        // a 360 space zooms by field of view (useLccWalker); every space opens at the normal one
+        walkerCfg.pano = isPanoFormat(conf.format);
+        camera.fov = 60;
         const b = entry.renderer?.getBounds?.();
         if (b) {
           const diag = Math.hypot(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
@@ -199,7 +206,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         // give up a phone's pixel budget, deviceTier canvasDpr).
         logTierLine({ tier, guessed: resolved.guessed, downgraded: quality.current!.downgraded(), variant: kind === 'lcc' ? variantFor(conf, tier) : 'high' });
         // the visitor's own pick (the tour's Quality menu) is never downgraded behind their back
-        quality.current!.arm(tier, resolved.source !== 'manual' && (tier !== 'low' || gl.getPixelRatio() > 1));
+        quality.current!.arm(tier, resolved.source !== 'manual' && (tier !== 'low' || gl.getPixelRatio() > 0.75));
 
         if (dev) {
           window.__LCC = LCCRender;
@@ -229,9 +236,14 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
       const onError = () => {
         if (current.current !== entry) return;
         entry.state = 'error';
+        setFailReason('error');
         setFailed(true);
         setLoading(false);
         console.error(`[scene] "${sceneId}" failed to load — ${metaPath(sceneId, tier)}`);
+        // Its file missing reads differently from a network error: ask the server once.
+        fetch(metaPath(sceneId, tier), { method: 'HEAD', credentials: 'include' })
+          .then((r) => { if (current.current === entry && r.status === 404) setFailReason('missing'); })
+          .catch(() => { /* offline: an error it is */ });
       };
 
       if (kind === 'mesh') {
@@ -240,6 +252,9 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         // on demand so LCC spaces never load either.
         (conf.format === 'video360'
           ? import('./panoModel').then(({ loadPanoVideo }) => loadPanoVideo(metaPath(sceneId, tier), onProgress))
+          : conf.format === 'image360'
+          // no wider than the GPU takes, and 4096 on the low tier (phones, integrated graphics)
+          ? import('./panoModel').then(({ loadPanoImage }) => loadPanoImage(metaPath(sceneId, tier), onProgress, Math.min(gl.capabilities.maxTextureSize, tier === 'low' ? 4096 : 8192)))
           : import('./meshModel').then(({ loadMeshModel }) => loadMeshModel(metaPath(sceneId, tier), onProgress)))
           .then((model) => {
             if (current.current !== entry) { model.dispose(); return; } // superseded mid-load
@@ -276,6 +291,8 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
     },
     [load]
   );
+  /** Load the open space again, after a failure or a stall. */
+  const retry = useCallback(() => { if (current.current) load(current.current.id); }, [load]);
 
   // Initial load + teardown.
   useEffect(() => {
@@ -306,7 +323,9 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
     progress,
     ready,
     failed,
+    failReason,
     select,
+    retry,
     /** Pass to the walker so it only collides with the live scene. */
     renderer,
     unitScale,

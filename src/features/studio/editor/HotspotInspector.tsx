@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { SCENE_BY_ID, visibleScenes } from "../../scene/scenes";
-import { TranslationsSection } from "../ClaudeTools";
 import { uploadAudio } from "../upload";
 import { playClip, setMuted, stopClip, useSound } from "../../../lib/audio";
 import { resolveAsset, getSiteDraft, type SiteDoc } from "../../../lib/api";
@@ -306,5 +305,31 @@ function AudioSection({ hs, setPayload }: { hs: Hotspot; setPayload: (patch: Hot
       )}
       <p className="ed2-muted ed2-fine">Plays when a visitor opens this hotspot with sound on. AAC .m4a, mono, 96 kbps, 2 MB at most.</p>
     </Section>
+  );
+}
+
+const LANGS = [['ne', 'नेपाली · Nepali'], ['zh', '中文 · Chinese']] as const;
+
+/** A hotspot's words in the tour's other languages, typed by the author. */
+function TranslationsSection({ hs, set }: { hs: Hotspot; set: (patch: Partial<Hotspot>) => void }) {
+  const done = LANGS.filter(([l]) => hs.i18n?.[l]?.label).length;
+  const edit = (l: 'ne' | 'zh', k: 'label' | 'text' | 'caption', v: string) => set({ i18n: { ...hs.i18n, [l]: { ...hs.i18n?.[l], [k]: v } } });
+  return (
+    <details className="ed2-adv ed2-i18n">
+      <summary>In other languages{done ? ` (${done} of 2)` : ''}</summary>
+      {LANGS.map(([l, name]) => (
+        <div key={l} className="ed2-i18n-lang">
+          <p className="ed2-muted ed2-fine">{name}</p>
+          <input className="ed2-name" placeholder={hs.label} value={hs.i18n?.[l]?.label ?? ''} onChange={(e) => edit(l, 'label', e.target.value)} aria-label={`Name in ${name}`} />
+          {!!hs.payload?.text && (
+            <textarea className="ed2-name ed2-area" rows={3} placeholder={hs.payload.text} value={hs.i18n?.[l]?.text ?? ''} onChange={(e) => edit(l, 'text', e.target.value)} aria-label={`Text in ${name}`} />
+          )}
+          {!!hs.payload?.caption && (
+            <input className="ed2-name" placeholder={hs.payload.caption} value={hs.i18n?.[l]?.caption ?? ''} onChange={(e) => edit(l, 'caption', e.target.value)} aria-label={`Caption in ${name}`} />
+          )}
+        </div>
+      ))}
+      <p className="ed2-muted ed2-fine">Visitors who pick that language in the tour read these; an empty one shows the English.</p>
+    </details>
   );
 }

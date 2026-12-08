@@ -11,6 +11,7 @@ import { RoomBooking } from '../booking/RoomBooking';
 import { EventBooking } from '../booking/EventBooking';
 import '../tour/viewer.css';
 import './website.css';
+import { projectToursHref, studioHref } from '../../lib/hosts';
 
 
 const asset = assetPathUrl;
@@ -191,7 +192,7 @@ export function SiteView({ data, preview = false }: { data: PublicSite; preview?
         <p className="ws-preview" role="status">
           <b>Preview</b> of your saved draft. Visitors see it after you publish.
           {/* plain <a>: the studio wants a full page load */}
-          <a href={`/studio/${encodeURIComponent(project.id)}/site`}>Back to the editor</a>
+          <a href={studioHref(`/studio/${encodeURIComponent(project.id)}/site`)}>Back to the editor</a>
         </p>
       )}
       {cta[1] === 'Book now' && (
@@ -239,7 +240,7 @@ export function SiteView({ data, preview = false }: { data: PublicSite; preview?
               <span className="ws-live">Live</span>
               <b>{tour.title}</b>
               {/* a plain <a>: the tour wants a full page load */}
-              <a href={`/t/${encodeURIComponent(project.id)}/${encodeURIComponent(tour.space)}`}>Open full screen ↗</a>
+              <a href={projectToursHref(project.id, tour.space)}>Open full screen ↗</a>
             </div>
             <div className={`ws-window-grid${spaces.length > 1 ? ' has-list' : ''}`}>
               <SiteTour src={tourSrc} title={tour.title} />

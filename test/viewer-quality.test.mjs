@@ -5,7 +5,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createQualityWatch, createFpsMonitor, canvasDpr } = await import('../src/features/scene/deviceTier.ts');
+const { createQualityWatch, createFpsMonitor, canvasDpr, gpuClass } = await import('../src/features/scene/deviceTier.ts');
 
 const { findFloorBelow, findStandingSpot, standsOn } = await import('../src/features/scene/collision.ts');
 
@@ -175,4 +175,29 @@ test('standing spot with no usable spawn: the lowest floor, not the roof', () =>
   const bounds = { min: { x: -10, y: -0.2, z: -10 }, max: { x: 10, y: 6.2, z: 10 } };
   const spot = findStandingSpot(building(threeLevels), bounds, shape);
   assert.ok(spot && near(spot.y, 1.65), `stood at ${spot?.y}`);
+});
+
+test('GPU class from the WebGL renderer: integrated and software start low, discrete may go high', () => {
+  const cases = {
+    'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)': 'integrated',
+    'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': 'integrated',
+    'ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': 'integrated',
+    'Mali-G78': 'integrated',
+    'Adreno (TM) 650': 'integrated',
+    'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)': 'discrete',
+    'ANGLE (AMD, AMD Radeon RX 6600 Direct3D11 vs_5_0 ps_5_0, D3D11)': 'discrete',
+    'ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': 'discrete',
+    'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)': 'software',
+    'llvmpipe (LLVM 15.0.7, 256 bits)': 'software',
+    'Apple M2': 'unknown',
+    '': 'unknown'
+  };
+  for (const [r, want] of Object.entries(cases)) assert.equal(gpuClass(r), want, r);
+});
+
+test('a desktop measured too slow at low draws at 0.75×; phones keep their own rule', () => {
+  const at = (touch, dropped) => canvasDpr({ tier: 'low', tierDpr: 1, dropped, deviceDpr: 1.5, cssWidth: 1536, cssHeight: 864, touch });
+  assert.equal(at(false, false), 1);
+  assert.equal(at(false, true), 0.75);
+  assert.equal(canvasDpr({ tier: 'medium', tierDpr: 1.25, dropped: true, deviceDpr: 1.5, cssWidth: 1536, cssHeight: 864, touch: false }), 1.25, 'only the lowest tier drops');
 });

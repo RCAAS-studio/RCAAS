@@ -2,7 +2,7 @@
 import express, { Router } from 'express';
 import {
   listScenes, getScene, saveScene, publishChecks, readiness, publishScene, unpublishScene,
-  getPublishedScene, revertToPublished, listPublished, setSceneProperty, listVersions, restoreVersion, deleteScene
+  getPublishedScene, revertToPublished, listPublished, getProperty, setSceneProperty, listVersions, restoreVersion, deleteScene
 } from '../store.js';
 import { requireEditorSession } from '../middleware/auth.js';
 import { sceneGuard, optionalSession, visibleScenes, mayWorkOnScene } from '../access.js';
@@ -34,7 +34,58 @@ const notFound = (res, id) => res.status(404).json({ error: `Scene "${id}" not f
 galleryRouter.get('/', wrap(async (req, res) => {
   const all = await listPublished();
   const want = typeof req.query.property === 'string' ? req.query.property : null;
-  res.json(want ? all.filter((g) => g.propertyId === want) : all);
+  // one project's page also learns which spaces' scans aren't on the server yet (a few checks)
+  res.json(want ? await Promise.all(all.filter((g) => g.propertyId === want).map(withPending)) : all.map(publicItem));
+}));
+
+/** A list entry without the scan's file path (the tour reads it from the published doc). */
+const publicItem = ({ scanFile, ...g }) => g;
+/** `pending`: published, but its scan isn't on this server (not uploaded or not copied yet),
+ *  so pages show it as coming soon instead of a tour that won't load (2026-12-08). */
+async function withPending(g) {
+  if (!g.scan || !g.scanFile || String(g.scan).startsWith('local:')) return { ...publicItem(g), pending: false };
+  try { await storage.stat(g.scan, g.scanFile); return { ...publicItem(g), pending: false }; }
+  catch { return { ...publicItem(g), pending: true }; }
+}
+
+// Public: the gallery by project (2026-12-08): each project with at least one published
+// space, its name, line, status and a cover, and its spaces in the order they were published.
+// Spaces outside a project, night versions and archived projects are left out. A scan already
+// shown by another project's earlier space isn't shown again under a second name (the sample
+// Chyasal House reuses Office Chyasal's scan).
+// ponytail: reads every published snapshot per request; cache it if the gallery grows past ~100 spaces.
+galleryRouter.get('/projects', wrap(async (req, res) => {
+  const all = (await listPublished()).filter((g) => g.propertyId).reverse(); // oldest first
+  const shown = new Map(); // scan -> project that showed it first
+  const byProject = new Map();
+  for (const g of all) {
+    if (all.some((d) => d.night === g.id)) continue; // a night version, reached from its day space
+    if (g.scan && shown.has(g.scan) && shown.get(g.scan) !== g.propertyId) continue;
+    if (g.scan) shown.set(g.scan, g.propertyId);
+    if (!byProject.has(g.propertyId)) byProject.set(g.propertyId, []);
+    byProject.get(g.propertyId).push(g);
+  }
+  const out = [];
+  for (const [id, listed] of byProject) {
+    const p = await getProperty(id);
+    if (!p || p.status === 'archived') continue;
+    const spaces = await Promise.all(listed.map(withPending));
+    const formats = {};
+    for (const sp of spaces) formats[sp.format] = (formats[sp.format] ?? 0) + 1;
+    out.push({
+      id,
+      title: p.theme?.brand || p.title,
+      line: p.info?.tagline || spaces.find((sp) => sp.tagline)?.tagline || null,
+      kind: p.kind ?? null,
+      status: p.status ?? 'in-progress',
+      // a picture of a space visitors can open, never of one still coming
+      cover: spaces.find((sp) => sp.thumb && !sp.pending)?.thumb ?? null,
+      formats,
+      updatedAt: spaces.reduce((a, sp) => (sp.publishedAt > a ? sp.publishedAt : a), ''),
+      spaces: spaces.map(({ id: sid, title, thumb, format, pending }) => ({ id: sid, title, thumb, format, pending }))
+    });
+  }
+  res.json(out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)));
 }));
 
 // Public: a published space's picture (its first view's thumbnail, kept as a

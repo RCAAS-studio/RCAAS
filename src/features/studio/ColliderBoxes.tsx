@@ -26,7 +26,7 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
  */
 async function loadOccluder(sceneId: string): Promise<THREE.Group | null> {
   const format = SCENE_BY_ID[sceneId]?.format;
-  if (format === 'glb' || format === 'video360') return null;
+  if (format === 'glb' || format === 'video360' || format === 'image360') return null;
   const url = metaPath(sceneId);
   const files: unknown = (await (await fetch(url)).json())?.root?.meshFiles;
   if (!Array.isArray(files) || !files.length) return null;

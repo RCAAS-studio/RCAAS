@@ -170,3 +170,43 @@
   .hs-ring::before { animation: none; opacity: 0; }
   .hs-ring-dot { transition: none; }
 }
+
+/* ---- visitors' markers (2026-12-08) ------------------------------------ */
+/* Smaller, and no cards over the room: a marker is a 24px lens in a 40px tap
+ * target, and its name is a one-line label shown on hover or focus, for the
+ * marker the visitor is aiming at, or where the author asked for it. The pulse
+ * plays twice when a marker appears, then stops: an endless one kept the
+ * compositor busy on every frame. */
+.hs-view .hs-ring-dot { width: 24px; height: 24px; font-size: 12px; border-width: 1.25px; background: rgba(14, 12, 10, 0.5); }
+.hs-view::before { inset: 8px; animation-iteration-count: 2; }
+.hs-view:focus-visible { outline: none; }
+.hs-view:focus-visible .hs-ring-dot { box-shadow: 0 0 0 3px var(--gold, #fff); }
+.hs-name {
+  position: absolute; left: 50%; bottom: calc(100% - 4px); transform: translate(-50%, 4px);
+  max-width: 200px; padding: 5px 10px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: inline-flex; align-items: center; gap: 5px;
+  font: 500 12px/1.2 var(--sans); color: #fff; background: rgba(14, 12, 10, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16); pointer-events: none;
+  opacity: 0; transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.hs-view.is-below .hs-name { bottom: auto; top: calc(100% - 4px); transform: translate(-50%, -4px); }
+.hs-view.is-named .hs-name, .hs-view:hover .hs-name { opacity: 1; transform: translate(-50%, 0); }
+.hs-name .hs-spk { width: 11px; height: 11px; }
+@media (pointer: coarse) {
+  .hs-view { width: 44px; height: 44px; } /* a finger's target */
+}
+
+/* The open hotspot on a desktop: docked at the side, the room left clear and
+ * still draggable (no dimming, no click shield). Phones keep the bottom sheet. */
+@media (min-width: 900px) and (pointer: fine) {
+  .vw .hs-scrim { display: none; }
+  .vw .hs-panel {
+    left: auto; right: 16px; top: 76px; bottom: auto; transform: none;
+    width: 380px; max-height: calc(100vh - 200px); border-radius: 16px; border-bottom: 1px solid rgba(246, 241, 231, 0.14);
+    padding-bottom: 22px; animation: hs-dock 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @keyframes hs-dock { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs-name { transition: none; }
+}

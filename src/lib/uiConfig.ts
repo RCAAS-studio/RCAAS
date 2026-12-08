@@ -18,6 +18,9 @@ export const uiConfig: UiConfig = {
   background: '#000000',
   hd: (() => {
     try { return typeof localStorage === 'undefined' || localStorage.getItem('threedview.hd') !== '0'; } catch { return true; }
+  })(),
+  hotspots: (() => {
+    try { return typeof localStorage === 'undefined' || localStorage.getItem('threedview.hotspots') !== '0'; } catch { return true; }
   })()
 };
 

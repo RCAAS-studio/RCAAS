@@ -100,3 +100,7 @@
   .hub-hero { min-height: 64vh; padding-bottom: 40px; }
   .hub-lede { font-size: 16px; }
 }
+
+/* A published space whose scan isn't on the server yet (2026-12-08): listed, not a link. */
+.hub-card.is-pending { cursor: default; opacity: 0.72; }
+.hub-card.is-pending .hub-card-go { opacity: 0.8; }

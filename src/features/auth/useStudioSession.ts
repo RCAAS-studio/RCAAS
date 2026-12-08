@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { getSession } from '../../lib/api';
 
 /**
@@ -12,15 +11,20 @@ import { getSession } from '../../lib/api';
  * refused server-side anyway.
  */
 export function useStudioSession(next: string): boolean {
-  const router = useRouter();
   const [ok, setOk] = useState(false);
   useEffect(() => {
-    getSession()
+    const check = () => getSession()
       .then((s) => {
         if (s?.authenticated) setOk(true);
-        else router.replace(`/login?next=${encodeURIComponent(next)}`);
+        // replace, not router.replace: a page restored from the back/forward cache must not stay
+        else location.replace(`/login?next=${encodeURIComponent(next)}`);
       })
       .catch(() => setOk(true));
-  }, [router, next]);
+    check();
+    // Back after logging out restores the page from the browser's cache without running this again.
+    const restored = (e: PageTransitionEvent) => { if (e.persisted) check(); };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, [next]);
   return ok;
 }

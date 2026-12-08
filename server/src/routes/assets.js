@@ -382,6 +382,33 @@ async function checkVideo360(assetId) {
   return { relPaths, result: { assetId, bytes: size, fileCount: 1, meta: relPath, format: 'video360', splatCount: null, bbox: null } };
 }
 
+/** A 360 photo, equirectangular (2:1), as a space of its own: one JPEG, PNG or
+ *  WebP, recognised by its first bytes and measured from its header. Stored as is.
+ *  A fisheye pair or a flat photo is refused here, not shown stretched to visitors. */
+const PANO_IMAGE_MAX = 60 * 1024 * 1024;
+async function checkImage360(assetId) {
+  const relPaths = await listStagedFiles(assetId);
+  if (relPaths.length !== 1) return refuse(assetId, 'Upload one 360 photo per space.');
+  const [relPath] = relPaths;
+  const full = stagingFile(assetId, relPath);
+  const { size } = await fs.stat(full);
+  if (!size) return refuse(assetId, `${relPath} uploaded empty. Upload it again.`);
+  if (size > PANO_IMAGE_MAX) return refuse(assetId, `${relPath} is ${(size / 1048576).toFixed(0)} MB. A 360 photo can be 60 MB at most: export it as a JPEG at quality 85–90.`, 413);
+  const fh = await fs.open(full, 'r');
+  const head = Buffer.alloc(Math.min(size, 512 * 1024)); // a camera's EXIF and XMP come before the JPEG's size
+  try { await fh.read(head, 0, head.length, 0); } finally { await fh.close(); }
+  const kind = imageKind(head);
+  if (!kind) return refuse(assetId, `${relPath} isn’t a JPEG, PNG or WebP picture. Export the 360 photo as a JPEG.`);
+  const dims = imageSize(head, kind);
+  if (!dims) return refuse(assetId, `The size of ${relPath} couldn’t be read. Export it again as a JPEG.`);
+  const [w, h] = dims;
+  if (Math.abs(w / h - 2) > 0.04) {
+    return refuse(assetId, `${relPath} is ${w} × ${h}. A 360 photo is twice as wide as it is tall (equirectangular, e.g. 6080 × 3040). Export it from the camera's app as a 360 photo, not a flat or fisheye one.`);
+  }
+  if (w < 2000) return refuse(assetId, `${relPath} is only ${w} px wide: it would look blurred all round. Use the camera's full-size export (4000 px wide or more).`);
+  return { relPaths, result: { assetId, bytes: size, fileCount: 1, meta: relPath, format: 'image360', splatCount: null, bbox: null, width: w, height: h } };
+}
+
 async function checkAudio(assetId) {
   const relPaths = await listStagedFiles(assetId);
   if (relPaths.length !== 1) return refuse(assetId, 'Upload one audio file at a time.');
@@ -481,6 +508,7 @@ async function recoverExtraction(assetId, owner) {
 async function checkUpload(assetId, kind, owner) {
   if (kind === 'audio') return checkAudio(assetId);
   if (kind === 'video360') return checkVideo360(assetId);
+  if (kind === 'image360') return checkImage360(assetId);
   let relPaths = await listStagedFiles(assetId);
   if (!relPaths.length) return { code: 400, error: 'No files were uploaded for this asset.' };
 
@@ -694,12 +722,12 @@ const finishedAlready = async (req, res, next) => {
  * Finish an upload: check every file arrived, then store it in the background (202; poll GET).
  * Body: `{ hold: true }` checks it without storing (the New project dialog, before the project
  * exists); `{ property }` files it in that project's storage folder, if it has none yet.
- * ?kind= audio | video360; anything else is a scan or a model.
+ * ?kind= audio | video360 | image360; anything else is a scan or a model.
  */
 assetsRouter.post('/:assetId/finalize', requireEditorSession, assetGuard, finishedAlready, finalizeBusy, withUpload(async (req, res, next) => {
   const { assetId } = req.params;
   try {
-    const kind = ['audio', 'video360'].includes(req.query.kind) ? req.query.kind : 'scan';
+    const kind = ['audio', 'video360', 'image360'].includes(req.query.kind) ? req.query.kind : 'scan';
     const hold = req.body?.hold === true;
     let record = await assetRecord(assetId);
     if (!record) return res.status(404).json({ error: 'This upload is no longer available. Start the upload again.' });

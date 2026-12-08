@@ -1462,8 +1462,8 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 
 /* ================================================================= */
 /*  2026-10-13: QR codes and campaign links (QrCode.tsx), the phone   */
-/*  preview and measure buttons, Claude's suggestions and the         */
-/*  hotspots' other languages (ClaudeTools.tsx).                      */
+/*  preview and measure buttons, and the hotspots' other languages   */
+/*  (HotspotInspector.tsx).                                          */
 /* ================================================================= */
 .qr { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .qr svg { width: 132px; height: 132px; border-radius: 6px; border: 1px solid var(--ed-line); }
@@ -1487,11 +1487,6 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 .ed2-phone:hover { border-color: var(--ed-signal); }
 .ed2-phone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-.ed2-claude .ed2-row { flex-wrap: wrap; }
-.ed2-suggest { margin: 10px 0; padding: 10px; border-radius: 10px; background: var(--ed-raise); border: 1px solid var(--ed-line); }
-.ed2-suggest ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
-.ed2-suggest label { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; font-size: 12.5px; line-height: 1.45; cursor: pointer; }
-.ed2-suggest label b { display: block; }
 .ed2-i18n-lang { margin-top: 10px; }
 .ed2-i18n-lang .ed2-name + .ed2-name { margin-top: 6px; }
 /* the measure tool (scene/measure.css): at the top of the view, clear of the lines below and the filmstrip */
@@ -1502,3 +1497,21 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 
 /* Storage dialog: section titles (StorageDialog.tsx) */
 .pl-dialog-h { margin: 6px 0 -4px; font: 650 13.5px var(--sans); color: var(--ed-text); }
+
+/* The account menu's header: who is signed in (StudioAccount). */
+.ed2-user-who { margin: 0 0 4px; padding: 8px 10px 10px; border-bottom: 1px solid var(--ed-line); display: grid; gap: 2px; }
+.ed2-user-who b { font: 600 12.5px var(--sans); color: var(--ed-text); }
+.ed2-user-who span { font: 400 11.5px var(--sans); color: var(--ed-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.ed2-user-option { display: block; text-decoration: none; }
+/* Outside the editor's bar the menu sits in plain page headers. */
+.pl-top-actions .ed2-account, .se-bar .ed2-account { border-left: 0; padding-left: 0; }
+.se-bar .ed2-account { margin-left: auto; }
+
+/* The editor's 3D quality picker (EditorTopBar StudioQuality, 2026-12-08) */
+.ed2-quality select {
+  appearance: none; background: transparent; color: var(--ed-text-dim); cursor: pointer;
+  border: 1px solid var(--ed-line); border-radius: 999px; padding: 6px 12px; font: 500 12px var(--sans);
+}
+.ed2-quality select:hover { color: var(--ed-text); border-color: var(--ed-line-lit); }
+.ed2-quality option { color: #111; }
+@media (max-width: 1100px) { .ed2-quality { display: none; } }

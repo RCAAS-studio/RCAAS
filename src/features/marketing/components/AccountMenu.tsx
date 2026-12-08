@@ -5,6 +5,7 @@ import { ChevronDown, LayoutDashboard, LogOut, Settings, User, X } from 'lucide-
 import { logout, ROLE_NAME, type SessionUser } from '../../../lib/api';
 import { useClickOutside } from '../../../hooks/useClickOutside';
 import { PasswordChange } from '../../auth/PasswordChange';
+import { studioHref } from '../../../lib/hosts';
 
 /* The signed-in person's menu in the header (the earlier site's AccountMenu,
  * in this site's look): their name opens Open studio, Profile, Settings
@@ -73,7 +74,7 @@ export const AccountMenu: React.FC<{ user: SessionUser; onSignedOut: () => void;
               <p className="truncate text-[11px] font-mono text-zinc-500">{user.email}</p>
             </div>
             {/* plain <a>: the studio is its own app and needs a full page load */}
-            <a href="/studio" role="menuitem" className={item}>
+            <a href={studioHref('/studio')} role="menuitem" className={item}>
               <LayoutDashboard className="h-4 w-4 text-accent" aria-hidden="true" />
               Open studio
             </a>
@@ -152,7 +153,7 @@ export const AccountMenu: React.FC<{ user: SessionUser; onSignedOut: () => void;
                   </div>
 
                   <div className="flex items-center justify-between gap-3 border-t border-line px-6 py-4">
-                    <a href="/studio" className="loro-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs">
+                    <a href={studioHref('/studio')} className="loro-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs">
                       <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
                       Open studio
                     </a>

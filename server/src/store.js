@@ -173,7 +173,7 @@ export function publishChecks(doc) {
   }
   // An OBJ/PLY doesn't stream: the whole file is the bytes to first frame,
   // and constraint 2 budgets that at 35 MB even on the high tier.
-  if (!streams && Number(high?.bytes) > 35e6) {
+  if (!streams && format !== 'image360' && Number(high?.bytes) > 35e6) {
     warnings.push(
       `This ${doc.splat.format.toUpperCase()} model is ${(high.bytes / 1e6).toFixed(0)} MB and loads whole before the first frame, ` +
       'so phones wait a long time or run out of memory. For a large space, upload the Lixel Studio LCC export instead: it streams.'
@@ -696,7 +696,11 @@ export async function listPublished() {
       // A link, not the data URL: lists stay small, and link previews need a real image.
       thumb: snap.tracks?.some((t) => t.thumb) ? `/api/gallery/${id}/thumb.jpg?v=${snap.publishedVersion}` : null,
       propertyId: snap.propertyId ?? null,
-      night: snap.night ?? null
+      night: snap.night ?? null,
+      // what kind of space (lcc2 splat, glb model, video360, image360) and which scan it shows
+      format: snap.splat?.format ?? 'lcc2',
+      scan: snap.splat?.variants?.high?.assetId ?? null,
+      scanFile: snap.splat?.variants?.high?.meta ?? null
     });
   }
   return out.sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1));

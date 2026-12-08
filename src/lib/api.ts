@@ -5,10 +5,9 @@
  * revisions and report failures to their caller; optional consumers may
  * deliberately handle those failures without blocking the rest of the UI.
  */
-import type { ApiScene, PlaceKind, ProjectStatus, Property, SceneDoc } from '../@types/scene.types';
+import type { ApiScene, ModelFormat, PlaceKind, ProjectStatus, Property, SceneDoc } from '../@types/scene.types';
 import type { AudioUploadResult, UploadResult } from '../@types/upload.types';
 import type { BrandFont, ProjectFeatures, ProjectInfo, ProjectTheme } from '../@types/config.types';
-import type { HotspotWords } from '../@types/hotspot.types';
 import type { Intent } from './stats';
 
 /** The API's public address: pictures, scan files and link previews point here. */
@@ -111,13 +110,6 @@ export function saveScene(id: string, doc: SceneDoc, { createOnly = false }: { c
   }
   return request(sceneKey(id), { method: 'PUT', body, ...(createOnly ? { headers: { 'If-None-Match': '*' } } : {}) }, sceneKey(id));
 }
-
-/** Claude in the studio (server routes/studioAi.js): hotspot words in Nepali and Chinese. */
-export const translateHotspots = (sceneId: string, items: { id: string; label: string; text?: string; caption?: string }[]) =>
-  request<{ items: { id: string; ne: HotspotWords; zh: HotspotWords }[] }>(`/api/scenes/${encodeURIComponent(sceneId)}/translate`, { method: 'POST', body: JSON.stringify({ items }) });
-/** Hotspots worth adding, from a picture of the view (x, y: fractions of the picture). */
-export const suggestHotspots = (sceneId: string, image: string) =>
-  request<{ title: string; tagline: string; hotspots: { label: string; text: string; x: number; y: number }[] }>(`/api/scenes/${encodeURIComponent(sceneId)}/suggest`, { method: 'POST', body: JSON.stringify({ image }) });
 
 /* ---- properties (§5.1) — studio-only ---- */
 
@@ -537,7 +529,26 @@ export interface GalleryItem {
   propertyId?: string | null;
   /** Its night version's id, if it has one. */
   night?: string | null;
+  format?: ModelFormat;
+  /** Published, but its scan isn't on the server yet: shown as coming soon (one project's list only). */
+  pending?: boolean;
 }
+
+/** One project in the public gallery (GET /api/gallery/projects). */
+export interface GalleryProject {
+  id: string;
+  title: string;
+  line: string | null;
+  kind: string | null;
+  status: 'in-progress' | 'delivered' | 'archived';
+  /** A path on the API: prefix API_BASE_URL. */
+  cover: string | null;
+  /** How many spaces of each kind: { lcc2: 3, image360: 2 }. */
+  formats: Partial<Record<ModelFormat, number>>;
+  updatedAt: string;
+  spaces: { id: string; title: string; thumb: string | null; format: ModelFormat; pending?: boolean }[];
+}
+export const getGalleryProjects = () => request<GalleryProject[]>('/api/gallery/projects');
 /** Lists show each space once: a night version is reached from its day space. */
 export const withoutNightVersions = (list: GalleryItem[]) =>
   list.filter((s) => !list.some((d) => d.id !== s.id && d.night === s.id));
@@ -733,7 +744,7 @@ export interface FinishOptions {
  * proxy's timeout): start it, then ask how it's going until it's done. A failed job throws an
  * ApiError with its own status (4xx: the upload is refused; 5xx: finishing again can retry).
  */
-async function finishUpload<T>(assetId: string, kind: '' | 'audio' | 'video360', { onProcessing, ...body }: FinishOptions = {}): Promise<T | null> {
+async function finishUpload<T>(assetId: string, kind: '' | 'audio' | 'video360' | 'image360', { onProcessing, ...body }: FinishOptions = {}): Promise<T | null> {
   const url = `/api/assets/${encodeURIComponent(assetId)}/finalize`;
   let view = await request<FinalizeView<T>>(`${url}${kind ? `?kind=${kind}` : ''}`, { method: 'POST', body: JSON.stringify(body) });
   for (let wait = 500, misses = 0; view?.status === 'processing';) {
@@ -757,6 +768,8 @@ export const finalizeAsset = (assetId: string, opts?: FinishOptions) => finishUp
 export const finalizeAudio = (assetId: string, opts?: FinishOptions) => finishUpload<AudioUploadResult>(assetId, 'audio', opts);
 /** A 360 camera video (MP4/MOV/WebM, equirectangular) as a space of its own. */
 export const finalizeVideo360 = (assetId: string, opts?: FinishOptions) => finishUpload<UploadResult>(assetId, 'video360', opts);
+/** A 360 photo (JPEG/PNG/WebP, equirectangular 2:1) as a space of its own. */
+export const finalizeImage360 = (assetId: string, opts?: FinishOptions) => finishUpload<UploadResult>(assetId, 'image360', opts);
 
 export const deleteAsset = (assetId: string) => request(`/api/assets/${assetId}`, { method: 'DELETE' });
 

@@ -61,7 +61,10 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
   const name = hub.theme.brand || hub.title;
   const accent = hub.theme.accent || '#b08d57';
   const logo = hub.theme.logo ? `${API_BASE_URL}/api/assets/${hub.theme.logo}` : null;
-  const [first, ...rest] = hub.spaces;
+  // A space whose scan isn't on the server yet is listed as coming soon, never as the way in.
+  const open = hub.spaces.filter((s) => !s.pending);
+  const first = open[0];
+  const ordered = [...open, ...hub.spaces.filter((s) => s.pending)];
   // A plain <a>: the tour holds a page-singleton renderer and wants a full load.
   const walk = (id: string) => `/t/${encodeURIComponent(property)}/${encodeURIComponent(id)}`;
 
@@ -84,8 +87,8 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
           <p className="hub-kicker">Virtual tour</p>
           <h1>{name}</h1>
           <p className="hub-lede">
-            {hub.spaces.length
-              ? `Walk ${hub.spaces.length === 1 ? 'the space' : hub.spaces.length === 2 ? 'both spaces' : `all ${hub.spaces.length} spaces`} in 3D, from any phone. Ask a question from inside the room.`
+            {open.length
+              ? `Walk ${open.length === 1 ? 'the space' : open.length === 2 ? 'both spaces' : `all ${open.length} spaces`} in 3D, from any phone. Ask a question from inside the room.`
               : 'The tour is being prepared. Ask us anything in the meantime.'}
           </p>
           {first && <a className="hub-btn hub-btn-big" href={walk(first.id)}>Start with {first.title}</a>}
@@ -96,8 +99,18 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
         <section className="hub-spaces" aria-label="Spaces">
           <h2>Step inside</h2>
           <ul>
-            {[first, ...rest].map((s) => (
+            {ordered.map((s) => (
               <li key={s.id}>
+                {s.pending ? (
+                  <div className="hub-card is-pending" aria-label={`${s.title}: coming soon`}>
+                    <span className="hub-card-img"><span aria-hidden>{s.title.trim()[0]}</span></span>
+                    <span className="hub-card-txt">
+                      <span className="hub-card-title">{s.title}</span>
+                      <span className="hub-card-tag">Its 3D capture is still being prepared.</span>
+                      <span className="hub-card-go">Coming soon</span>
+                    </span>
+                  </div>
+                ) : (
                 <a href={walk(s.id)} className="hub-card">
                   <span className="hub-card-img">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -109,6 +122,7 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
                     <span className="hub-card-go">Walk in</span>
                   </span>
                 </a>
+                )}
               </li>
             ))}
           </ul>

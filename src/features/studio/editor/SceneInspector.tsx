@@ -1,10 +1,9 @@
 'use client';
 
-import { SCENE_BY_ID, renameScene, setNight, setPlace, visibleScenes } from "../../scene/scenes";
+import { SCENE_BY_ID, isPanoFormat, setNight, setPlace, visibleScenes } from "../../scene/scenes";
 import { walkerCfg } from "../../scene/walkerConfig";
 import { bookingFor, setBooking, lookFor, setLook, DEFAULT_LOOK } from "../../scene/sceneDoc";
 import { type PlanTool } from "../PlanMarker";
-import { ClaudeSection } from "../ClaudeTools";
 import { uiConfig, setUiConfig } from "../../../lib/uiConfig";
 import { safeUrl } from "../../../lib/api";
 import type { ViewerState } from "../../../@types/app.types";
@@ -48,10 +47,10 @@ export function WorldInspector({ state, pose, onBump, onPlanTool }: { state: Vie
       <BookingSection sceneId={state.activeId} />
       <NightSection sceneId={state.activeId} onBump={onBump} />
       <PlaceSection sceneId={state.activeId} onBump={onBump} />
-      <FloorPlanSection sceneId={state.activeId} onPlanTool={onPlanTool} />
+      {/* a 360 photo or video has no scan to draw a plan from */}
+      {!isPanoFormat(SCENE_BY_ID[state.activeId]?.format) && <FloorPlanSection sceneId={state.activeId} onPlanTool={onPlanTool} />}
       <QualitySection sceneId={state.activeId} />
       <ColourSection sceneId={state.activeId} />
-      <ClaudeSection ed={state.editor} sceneId={state.activeId} pose={pose} onRename={(t) => { if (renameScene(state.activeId, t)) onBump(); }} />
 
       <Section title="Movement mode">
         <Segmented

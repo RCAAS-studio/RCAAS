@@ -943,3 +943,35 @@ button.vw-book { border: 0; cursor: pointer; }
 
 /* A project without enquiries (its features) shows its WhatsApp chat as the pill: a link, not underlined. */
 a.vw-cta-btn { text-decoration: none; }
+
+/* ---- loading stages, stalls and failures (2026-12-08) ------------------ */
+/* Words for what is happening; a percentage only while the SDK reports one;
+ * a spinner (not a frozen bar) before the first byte and after the last. */
+.vw-load { gap: 14px; align-content: center; }
+.vw-load.is-stalled { pointer-events: auto; }
+.vw-load-ring.is-spin {
+  background:
+    radial-gradient(closest-side, rgba(8, 7, 6, 0.86) 76%, transparent 77%),
+    conic-gradient(var(--gold) 25%, rgba(246, 241, 231, 0.12) 0);
+  animation: vw-spin 1s linear infinite;
+}
+.vw-load-txt { margin: 0; max-width: 300px; text-align: center; font: 500 13px/1.5 var(--sans); color: rgba(246, 241, 231, 0.78); }
+@keyframes vw-spin { to { transform: rotate(360deg); } }
+.vw-enter-prog.is-indeterminate > span { width: 30%; animation: vw-sweep 1.4s ease-in-out infinite; }
+@keyframes vw-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.vw-enter-pct { display: block; margin-top: 6px; font: 500 11px/1 var(--sans); letter-spacing: 0.08em; color: rgba(246, 241, 231, 0.55); font-variant-numeric: tabular-nums; }
+.vw-enter-state { margin-top: 26px; max-width: 30rem; }
+.vw-enter-state p { margin: 0; font: 400 15px/1.55 var(--sans); color: rgba(246, 241, 231, 0.78); }
+.vw-enter-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.vw-enter-actions .vw-enter-btn { margin-top: 20px; padding: 13px 22px; }
+.vw-enter-btn-quiet { border-color: rgba(246, 241, 231, 0.22); }
+.vw-failed-k { margin: 0 0 6px !important; font: 600 11px/1 var(--sans) !important; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold) !important; }
+.vw-failed-btn {
+  margin-top: 14px; min-height: 40px; padding: 0 18px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(246, 241, 231, 0.4); background: transparent; color: var(--paper); font: 600 12.5px var(--sans);
+}
+.vw-failed-btn:hover { background: var(--paper); color: #14110e; }
+.vw-load-txt .vw-failed-btn, .vw-enter-sub .vw-failed-btn { margin: 8px 0 0; display: inline-block; }
+@media (prefers-reduced-motion: reduce) {
+  .vw-load-ring.is-spin, .vw-enter-prog.is-indeterminate > span { animation: none; }
+}

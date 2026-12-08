@@ -9,6 +9,7 @@ import { hydrateScenes, SCENE_BY_ID } from '../scene/scenes';
 import type { StagedFile, UploadProgress, UploadResult, VariantTier } from '../../@types/upload.types';
 import type { SplatVariant } from '../../@types/scene.types';
 import type { UpChoice } from './modelConvert';
+import { PanoPhotoUploader } from './PanoPhotoUploader';
 import './uploader.css';
 
 export interface SlotState {
@@ -111,6 +112,7 @@ export function Uploader({ propertyId = null, onClose, onCreated }: UploaderProp
   const [session, setSession] = useState<'checking' | 'in' | 'out'>('checking');
   const [sessionError, setSessionError] = useState('');
   const [up, setUp] = useState<UpChoice>('auto');
+  const [mode, setMode] = useState<'scan' | 'photos'>('scan');
 
   useEffect(() => {
     getSession()
@@ -177,17 +179,21 @@ export function Uploader({ propertyId = null, onClose, onCreated }: UploaderProp
           <h2>New space</h2>
           <button className="up-x" onClick={onClose} aria-label="Close">✕</button>
         </header>
-        <p className="up-sub">
+        <div className="up-mode" role="radiogroup" aria-label="Kind of space">
+          <button type="button" role="radio" aria-checked={mode === 'scan'} className={mode === 'scan' ? 'on' : ''} onClick={() => setMode('scan')}>3D scan, model or 360 video</button>
+          <button type="button" role="radio" aria-checked={mode === 'photos'} className={mode === 'photos' ? 'on' : ''} onClick={() => setMode('photos')}>360° photos</button>
+        </div>
+        {mode === 'scan' && <p className="up-sub">
           Upload a Lixel Studio export — the whole folder, or a .zip of it. It holds the .lcc2 index
           (named after the capture, e.g. Library.lcc2) next to its data/ tiles. Pick the folder, not the .lcc2 on its own.
           Or a 3D model: FBX, OBJ (with its .mtl), PLY or GLB, with its textures. Pick its folder or its files, not a
-          .zip. It is converted here, upright and compressed, before it uploads.
-        </p>
+          .zip. It is converted here, upright and compressed, before it uploads. A 360 video (MP4, MOV or WebM) goes in High.
+        </p>}
 
-        <label className="up-field">
+        {mode === 'scan' && <label className="up-field">
           <span>Space title</span>
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Reception" autoFocus />
-        </label>
+        </label>}
 
         {session === 'checking' && <p className="up-slot-hint">Checking your editor session…</p>}
 
@@ -195,7 +201,9 @@ export function Uploader({ propertyId = null, onClose, onCreated }: UploaderProp
           <SignIn error={sessionError} onSignedIn={() => { setSession('in'); setSessionError(''); }} />
         )}
 
-        {session === 'in' && (
+        {session === 'in' && mode === 'photos' && <PanoPhotoUploader propertyId={propertyId} onCreated={onCreated} />}
+
+        {session === 'in' && mode === 'scan' && (
           <>
             <UpAxisSelect value={up} onChange={setUp} />
             <div className="up-slots">

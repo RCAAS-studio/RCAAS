@@ -247,3 +247,6 @@ export function setNight(sceneId: string, night: string | null) {
   const s = SCENE_BY_ID[sceneId];
   if (s) { s.night = night && night !== sceneId ? night : null; spawnListeners.forEach((f) => f()); }
 }
+
+/** A 360 photo or video: one point of view, looked round and zoomed, never walked (panoModel.ts). */
+export const isPanoFormat = (f: string | undefined) => f === 'video360' || f === 'image360';

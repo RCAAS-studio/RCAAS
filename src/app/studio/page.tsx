@@ -8,6 +8,7 @@ import {
 } from '../../lib/api';
 import { useStudioSession } from '../../features/auth/useStudioSession';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
+import { StudioAccount } from '../../features/studio/StudioAccount';
 import { NewProjectDialog } from '../../features/studio/NewProjectDialog';
 import { TeamDialog } from '../../features/studio/TeamDialog';
 import { StorageDialog } from '../../features/studio/StorageDialog';
@@ -114,6 +115,7 @@ export default function StudioPage() {
             {me?.role === 'admin' && <button className="pl-btn" onClick={() => setStorage(true)}>Storage</button>}
             {me?.role === 'admin' && <button className="pl-btn" onClick={() => setTeam(true)}>Team</button>}
             <ThemeToggle className="ed2-theme" />
+            <StudioAccount />
           </span>
         </header>
         {team && <TeamDialog onClose={() => setTeam(false)} />}

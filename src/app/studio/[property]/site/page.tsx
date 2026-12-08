@@ -11,6 +11,7 @@ import { siteHref } from '../../../../lib/hosts';
 import type { BrandFont, ProjectFeatures } from '../../../../@types/config.types';
 import { BRAND_FONTS, fontChoices } from '../../../../lib/brandFonts';
 import { useStudioSession } from '../../../../features/auth/useStudioSession';
+import { StudioAccount } from '../../../../features/studio/StudioAccount';
 import '../../../../features/studio/editor.css';
 import './site-editor.css';
 
@@ -200,6 +201,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
         <button onClick={preview} disabled={!!busy}>Preview ↗</button>
         {publishedAt && <a className="se-open" href={siteHref(id)} target="_blank" rel="noopener">Open site ↗</a>}
         <a className="se-open" href={`/studio/${encodeURIComponent(id)}/reservations`}>Reservations</a>
+        <StudioAccount />
       </header>
 
       {(scheduling || scheduledAt) && (

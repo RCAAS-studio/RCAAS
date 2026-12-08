@@ -1,8 +1,9 @@
 /**
- * A 360 camera video as a space: the equirectangular video plays on the
- * inside of a sphere that stays centred on the camera, like a sky. Looking
- * round works in every mode; nothing walks off-centre and stretches the
- * picture (useSceneManager also holds walking speed at 0 for these).
+ * A 360 photo (2026-12-08) or 360 camera video as a space: the
+ * equirectangular picture sits on the inside of a sphere that stays centred
+ * on the camera, like a sky. Looking round works in every mode; nothing walks
+ * off-centre and stretches the picture (useSceneManager also holds walking
+ * speed at 0 for these).
  *
  * Returns the same handle as meshModel.ts, so the studio, hotspots, the
  * author transform (turn it to face the right way) and the tour treat it
@@ -50,8 +51,65 @@ export function loadPanoVideo(url: string, onProgress: (p: number) => void): Pro
   });
 }
 
+/**
+ * A 360 photo: downloaded with real progress (when the server sends its
+ * length), decoded by the browser, and drawn no wider than `maxWidth` (the
+ * GPU's texture limit, lower on weak devices), so a 12K photo still opens on
+ * a phone. The original file is never changed.
+ */
+export async function loadPanoImage(url: string, onProgress: (p: number) => void, maxWidth: number): Promise<MeshModel> {
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok || !res.body) throw new Error(`[pano] ${url} answered ${res.status}`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    if (total) onProgress(Math.min(0.9, (got / total) * 0.9));
+  }
+  const src = URL.createObjectURL(new Blob(parts as BlobPart[], { type: res.headers.get('content-type') || 'image/jpeg' }));
+  const img = new Image();
+  img.src = src;
+  try { await img.decode(); } finally { URL.revokeObjectURL(src); }
+  let source: HTMLImageElement | HTMLCanvasElement = img;
+  if (img.naturalWidth > maxWidth) {
+    // ponytail: decoded at full size first; a 16K photo needs ~0.5 GB while it is resized.
+    const c = document.createElement('canvas');
+    c.width = maxWidth;
+    c.height = Math.round((maxWidth * img.naturalHeight) / img.naturalWidth);
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    source = c;
+  }
+  onProgress(1);
+  const texture = new THREE.Texture(source);
+  texture.generateMipmaps = false; // seen close to 1:1; mipmaps would add a third more GPU memory
+  texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return skyHandle(texture, 'pano-image', () => { img.src = ''; });
+}
+
 function panoHandle(video: HTMLVideoElement): MeshModel {
-  const texture = new THREE.VideoTexture(video);
+  const play = () => { video.play().catch(() => { /* waits for a tap */ }); };
+  const onTap = () => { if (video.paused) play(); };
+  window.addEventListener('pointerdown', onTap);
+  const onVisibility = () => { if (document.hidden) video.pause(); else play(); };
+  document.addEventListener('visibilitychange', onVisibility);
+  play();
+  return skyHandle(new THREE.VideoTexture(video), 'pano-video', () => {
+    window.removeEventListener('pointerdown', onTap);
+    document.removeEventListener('visibilitychange', onVisibility);
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  });
+}
+
+/** The picture on the inside of a sphere centred on the camera, as a space handle. */
+function skyHandle(texture: THREE.Texture, name: string, release: () => void): MeshModel {
   texture.colorSpace = THREE.SRGBColorSpace;
   const geometry = new THREE.SphereGeometry(RADIUS, 96, 48);
   geometry.scale(-1, 1, 1); // seen from inside
@@ -60,7 +118,7 @@ function panoHandle(video: HTMLVideoElement): MeshModel {
   geometry.rotateY(-Math.PI / 2);
   const material = new THREE.MeshBasicMaterial({ map: texture, depthWrite: false, toneMapped: false });
   const sky = new THREE.Mesh(geometry, material);
-  sky.name = 'pano-video';
+  sky.name = name;
   sky.renderOrder = -1;
   sky.frustumCulled = false;
 
@@ -72,13 +130,6 @@ function panoHandle(video: HTMLVideoElement): MeshModel {
   sky.onBeforeRender = (_r, _s, camera) => {
     sky.matrixWorld.copy(root.matrixWorld).setPosition(camera.matrixWorld.elements[12], camera.matrixWorld.elements[13], camera.matrixWorld.elements[14]);
   };
-
-  const play = () => { video.play().catch(() => { /* waits for a tap */ }); };
-  const onTap = () => { if (video.paused) play(); };
-  window.addEventListener('pointerdown', onTap);
-  const onVisibility = () => { if (document.hidden) video.pause(); else play(); };
-  document.addEventListener('visibilitychange', onVisibility);
-  play();
 
   // A small box round the centre: bounds drive the far plane and scale
   // guesses, and a 360 space is metric by definition.
@@ -93,11 +144,7 @@ function panoHandle(video: HTMLVideoElement): MeshModel {
     intersectsCapsule: () => ({ hit: false }),
     hasCollision: () => false,
     dispose() {
-      window.removeEventListener('pointerdown', onTap);
-      document.removeEventListener('visibilitychange', onVisibility);
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
+      release();
       texture.dispose();
       geometry.dispose();
       material.dispose();

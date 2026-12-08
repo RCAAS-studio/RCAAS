@@ -3,6 +3,8 @@ export type WalkerMode = 'walk' | 'fly' | 'orbit';
 /** Live, tunable walker + camera settings — see lib/walkerConfig.js. */
 export interface WalkerConfig {
   mode: WalkerMode;
+  /** The open space is a 360 photo or video: wheel and pinch zoom (field of view) instead of moving. */
+  pano?: boolean;
   unitScale: number;
   eyeHeight: number;
   radius: number;
@@ -31,6 +33,8 @@ export interface UiConfig {
   background: string;
   /** Visitor's HD toggle: false renders at 1× pixel ratio. Remembered per browser. */
   hd?: boolean;
+  /** Visitor's Show/Hide hotspots toggle (2026-12-08). Remembered per browser; on unless hidden. */
+  hotspots?: boolean;
   /** The project's branding (uiConfig.ts applyTheme): logo URL and heading font. */
   logo?: string | null;
   font?: BrandFont;

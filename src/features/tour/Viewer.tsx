@@ -2,7 +2,7 @@
 
 import { useEscape } from '../../hooks/useEscape';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { tourSpaces, visibleScenes, dayNightPair, sameTimeOfDay, SCENE_BY_ID, isPublicTour, hasPlaces, placesMap } from '../scene/scenes';
+import { tourSpaces, visibleScenes, dayNightPair, sameTimeOfDay, SCENE_BY_ID, isPublicTour, hasPlaces, placesMap, isPanoFormat } from '../scene/scenes';
 import { useUiConfig, setUiConfig } from '../../lib/uiConfig';
 import { useNavMode, setVisitorMode, visitorMode } from '../scene/navMode';
 import { zoomOrbit, scaleFlySpeed, walkerCfg } from '../scene/walkerConfig';
@@ -31,6 +31,7 @@ import { DotVeil } from './DotVeil';
 import { withBase } from '../../lib/basePath';
 import { MeasureTool } from '../scene/MeasureTool';
 import { manualTier, setManualTier, clearManualTier } from '../scene/deviceTier';
+import { detectTier } from '../scene/lccConfig';
 import './viewer.css';
 
 interface ViewerProps {
@@ -126,11 +127,14 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
 
   const ready = !!state?.ready;
   const failed = !!state?.failed;
+  const stalled = useStalled(!!state?.loading, state?.progress ?? 0);
   // Once the tour has shown, keep its chrome up through later loads (switching
   // space), and up for a failed space, so the visitor can always pick another.
   const [seenReady, setSeenReady] = useState(false);
   useEffect(() => { if (ready) setSeenReady(true); }, [ready]);
   const live = entered && (ready || failed || seenReady);
+  // A 360 photo or video: one point of view, nowhere to walk or fly (2026-12-08)
+  const pano = isPanoFormat(state?.activeId ? SCENE_BY_ID[state.activeId]?.format : undefined);
   const controllable = entered && ready && !state?.flying;
 
   // keys 1–4 pick how to move (the mode rail's order), once the tour is up
@@ -217,7 +221,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
   return (
     <div className="vw" data-touch={isTouch ? '' : undefined} data-tour={tour ? '' : undefined}>
       {live && <span className="vw-vf" aria-hidden />}
-      {state?.loading && entered && <LoadingGate progress={state.progress} />}
+      {state?.loading && entered && <LoadingGate progress={state.progress} stalled={stalled} onRetry={state.retry} />}
       {arrivals > arrived && (
         <div key={arrivals} className="vw-arrive" aria-hidden onAnimationEnd={(e) => { if (e.target === e.currentTarget) setArrived(arrivals); }}>
           <DotVeil arrive />
@@ -229,10 +233,14 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
           brand={ui.brand}
           place={state?.activeName}
           tagline={state?.activeId ? SCENE_BY_ID[state.activeId]?.tagline : undefined}
-          ready={ready || failed}
+          ready={ready}
           progress={state?.progress ?? 0}
           onEnter={enter}
           entering={entering}
+          failed={failed ? (state?.failReason ?? 'error') : null}
+          stalled={stalled}
+          onRetry={state?.retry}
+          others={tourSpaces().length > 1}
         />
       )}
 
@@ -333,14 +341,22 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
           )}
           {failed && (
             <div className="vw-failed" role="alert">
-              <h2>{t('{place} didn’t load', { place: state.activeName || t('This space') })}</h2>
-              <p>
-                {t('Its model couldn’t be fetched.')}{' '}
-                {tourSpaces().length > 1 ? t('Pick another space, or come back later.') : t('Try again later.')}
-              </p>
+              {state.failReason === 'missing' ? (
+                <>
+                  <p className="vw-failed-k">{t('Coming soon')}</p>
+                  <h2>{t('{place} isn’t ready to explore yet', { place: state.activeName || t('This space') })}</h2>
+                  <p>{t('Its 3D capture is still being prepared.')}{' '}{tourSpaces().length > 1 ? t('Pick another space for now.') : t('You can still send an enquiry.')}</p>
+                </>
+              ) : (
+                <>
+                  <h2>{t('{place} didn’t load', { place: state.activeName || t('This space') })}</h2>
+                  <p>{t('Check your connection and try again.')}{tourSpaces().length > 1 ? ' ' + t('Or pick another space.') : ''}</p>
+                  {state.retry && <button type="button" className="vw-failed-btn" onClick={state.retry}>{t('Try again')}</button>}
+                </>
+              )}
             </div>
           )}
-          {ready && <ModeSlider mode={visitorMode(nav)} />}
+          {ready && !pano && <ModeSlider mode={visitorMode(nav)} />}
           <LayersRail state={state} />
           {ready && <FloorMap assetId={SCENE_BY_ID[state.activeId]?.assetId} startOpen={!isTouch} />}
           {ready && <BottomChrome state={state} showLabels={ui.showLabels} mode={visitorMode(nav)}
@@ -348,7 +364,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
             onToggleTray={() => setPanel(panel === 'views' ? null : 'views')} />}
           {panel === 'spaces' && <SpacesPanel state={state} onClose={() => setPanel(null)} />}
           {panel === 'help' && <HelpPanel walking={walking} isTouch={isTouch} onClose={() => setPanel(null)} />}
-          {controllable && (
+          {controllable && ui.hotspots !== false && (
             <HotspotMarkers sceneId={state.activeId} mode="view" onOpen={(id) => {
               setOpenHs(id);
               countHotspot(state.activeId, id);
@@ -369,7 +385,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
             />
           )}
           {!isTouch && controllable && <div className="vw-cross" />}
-          {!isTouch && controllable && <FirstRunHint key={visitorMode(nav)} walking={walking} aerial={nav.orbitEnabled} fly={nav.flyEnabled} />}
+          {!isTouch && controllable && <FirstRunHint key={visitorMode(nav)} walking={walking} aerial={nav.orbitEnabled} fly={nav.flyEnabled} pano={pano} />}
           {isTouch && (walking || nav.flyEnabled) && <TouchControls visible={controllable} />}
         </>
       )}
@@ -389,10 +405,43 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
 
 /* ---------------------------------------------------------------- */
 
-function LoadingGate({ progress }: { progress?: number }) {
+/** True once a load has made no progress for STALL_MS: then the screen says so and offers a retry,
+ *  instead of a spinner that might never end. */
+const STALL_MS = 45000;
+function useStalled(loading: boolean, progress: number) {
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (!loading) return;
+    const id = setTimeout(() => setStalled(true), STALL_MS);
+    return () => clearTimeout(id);
+  }, [loading, progress]);
+  return stalled;
+}
+
+/** What loading is doing, in words. The SDK's own fraction is shown only while it is
+ *  between 0 and 1: before the first byte it would say 0%, and after the files the
+ *  first frames still take a moment, which a frozen 100% would misreport. */
+function loadStage(t: ReturnType<typeof useT>, progress: number) {
+  if (progress <= 0) return { text: t('Connecting to the space…'), pct: null };
+  if (progress < 1) return { text: t('Loading the 3D space'), pct: Math.round(progress * 100) };
+  return { text: t('Getting the view ready…'), pct: null };
+}
+
+/** Moving between spaces: the ring, what it is doing, and a way out if it stalls. */
+function LoadingGate({ progress = 0, stalled, onRetry }: { progress?: number; stalled: boolean; onRetry?: () => void }) {
+  const t = useT();
+  const stage = loadStage(t, progress);
   return (
-    <div className="vw-load">
-      <div className="vw-load-ring" style={{ '--p': `${Math.round((progress ?? 0) * 100)}` } as React.CSSProperties} />
+    <div className={`vw-load${stalled ? ' is-stalled' : ''}`} role="status" aria-live="polite">
+      <div className={`vw-load-ring${stage.pct === null ? ' is-spin' : ''}`} style={{ '--p': `${stage.pct ?? 25}` } as React.CSSProperties} />
+      <p className="vw-load-txt">{stage.text}{stage.pct !== null && ` ${stage.pct}%`}</p>
+      {stalled && (
+        <p className="vw-load-txt">
+          {t('This is taking longer than usual.')}{' '}
+          {onRetry && <button type="button" className="vw-failed-btn" onClick={onRetry}>{t('Try again')}</button>}
+        </p>
+      )}
     </div>
   );
 }
@@ -405,6 +454,12 @@ interface EnterGateProps {
   progress: number;
   onEnter: () => void;
   entering: boolean;
+  /** The space didn't load: its scan isn't there yet, or an error. */
+  failed?: 'missing' | 'error' | null;
+  stalled?: boolean;
+  onRetry?: () => void;
+  /** The tour has other spaces to pick from. */
+  others?: boolean;
 }
 
 /** A hero over the room itself: the scene streams in behind frosted glass
@@ -412,26 +467,53 @@ interface EnterGateProps {
  *  back (App.tsx standBack), so by the time the button is live the visitor is
  *  already looking at the space. On Start the dots shrink away and the glass
  *  dissolves as the view glides in. */
-function EnterGate({ brand, place, tagline, ready, progress, onEnter, entering }: EnterGateProps) {
-  const pct = Math.round((progress ?? 0) * 100);
+function EnterGate({ brand, place, tagline, ready, progress, onEnter, entering, failed, stalled, onRetry, others }: EnterGateProps) {
   const { logo } = useUiConfig(); // the project's own (per-project branding)
   const t = useT();
+  const stage = loadStage(t, progress ?? 0);
   return (
-    <div className={`vw-enter${entering ? ' is-leaving' : ready ? '' : ' is-loading'}`}>
-      <DotVeil progress={progress} ready={ready} leaving={!!entering} />
+    <div className={`vw-enter${entering ? ' is-leaving' : ready || failed ? '' : ' is-loading'}`}>
+      <DotVeil progress={progress} ready={ready || !!failed} leaving={!!entering} />
       <div className="vw-enter-in">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {logo && <img className="vw-enter-logo" src={logo} alt="" />}
         <p className="vw-enter-brand">{brand}</p>
         <h1 className="vw-enter-mark">{place ?? brand}</h1>
         {tagline && <p className="vw-enter-sub">{tagline}</p>}
-        <button className="vw-enter-btn" onClick={onEnter} disabled={!ready || entering}>
-          <span className="vw-enter-play" aria-hidden>{Icon.play}</span>
-          <span>{ready ? t('Start virtual tour') : t('Preparing the space {pct}%', { pct })}</span>
-        </button>
-        {!ready && (
-          <span className="vw-enter-prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}
-            style={{ '--p': pct } as React.CSSProperties}><span /></span>
+        {failed ? (
+          <div className="vw-enter-state" role="alert">
+            {failed === 'missing' ? (
+              <>
+                <p className="vw-failed-k">{t('Coming soon')}</p>
+                <p>{t('This space’s 3D capture is still being prepared.')}{' '}{others ? t('Pick another space for now.') : t('You can still send an enquiry.')}</p>
+              </>
+            ) : (
+              <p>{t('This space didn’t load. Check your connection and try again.')}</p>
+            )}
+            <span className="vw-enter-actions">
+              {failed === 'error' && onRetry && <button className="vw-enter-btn" onClick={onRetry}><span>{t('Try again')}</span></button>}
+              {others && <button className="vw-enter-btn vw-enter-btn-quiet" onClick={onEnter}><span>{t('Choose another space')}</span></button>}
+            </span>
+          </div>
+        ) : (
+          <>
+            <button className="vw-enter-btn" onClick={onEnter} disabled={!ready || entering}>
+              <span className="vw-enter-play" aria-hidden>{Icon.play}</span>
+              <span>{ready ? t('Start virtual tour') : stage.text}</span>
+            </button>
+            {!ready && (
+              <span className={`vw-enter-prog${stage.pct === null ? ' is-indeterminate' : ''}`} role="progressbar"
+                aria-label={stage.text} aria-valuenow={stage.pct ?? undefined} aria-valuemin={0} aria-valuemax={100}
+                style={{ '--p': stage.pct ?? 30 } as React.CSSProperties}><span /></span>
+            )}
+            {!ready && stage.pct !== null && <span className="vw-enter-pct" aria-hidden>{stage.pct}%</span>}
+            {!ready && stalled && (
+              <p className="vw-enter-sub">
+                {t('This is taking longer than usual.')}{' '}
+                {onRetry && <button type="button" className="vw-failed-btn" onClick={onRetry}>{t('Try again')}</button>}
+              </p>
+            )}
+          </>
         )}
         <LangPicker className="vw-enter-lang" />
       </div>
@@ -500,7 +582,7 @@ function TopChrome({ state, showBrand, brand, hd, canExit, panel, setPanel, book
   measureOpen: boolean; onMeasure: () => void;
 }) {
   const [full, setFull] = useState(false);
-  const { logo } = useUiConfig();
+  const { logo, hotspots } = useUiConfig();
   const sound = useSound();
   const t = useT();
   useEffect(() => {
@@ -544,6 +626,9 @@ function TopChrome({ state, showBrand, brand, hd, canExit, panel, setPanel, book
           </IconBtn>
         )}
         {onConcierge && <IconBtn label={t('Ask the concierge')} on={conciergeOpen} onClick={onConcierge}>{Icon.chat}</IconBtn>}
+        {sceneHasHotspots(state.activeId) && (
+          <IconBtn label={hotspots === false ? t('Show hotspots') : t('Hide hotspots')} on={hotspots !== false} onClick={() => setHotspotsShown(hotspots === false)}>{Icon.pin}</IconBtn>
+        )}
         <IconBtn label={t('Measure')} on={measureOpen} onClick={onMeasure}>{Icon.ruler}</IconBtn>
         <LangPicker className="vw-hd" />
         <button className={`vw-hd ${hd ? 'on' : ''}`} onClick={() => setHd(!hd)} aria-pressed={hd}
@@ -590,6 +675,7 @@ function TopChrome({ state, showBrand, brand, hd, canExit, panel, setPanel, book
 /** Automatic, or the visitor's own pick of quality (2026-12-03). A lower one loads the space's
  *  lighter export when it has one and draws fewer pixels. The SDK renderer is a page singleton
  *  (CLAUDE.md rule 6), so a change reloads the page. */
+const TIER_WORD = { high: 'High', medium: 'Medium', low: 'Low (faster)' } as const;
 function QualityPicker() {
   const t = useT();
   return (
@@ -601,7 +687,8 @@ function QualityPicker() {
           if (v === 'auto') clearManualTier(); else setManualTier(v as 'high' | 'medium' | 'low');
           location.reload();
         }}>
-        <option value="auto">{t('Automatic')}</option>
+        {/* with no pick of their own, say what the device was given */}
+        <option value="auto">{t('Automatic')}{manualTier() ? '' : ` · ${t(TIER_WORD[detectTier()])}`}</option>
         <option value="high">{t('High')}</option>
         <option value="medium">{t('Medium')}</option>
         <option value="low">{t('Low (faster)')}</option>
@@ -621,6 +708,13 @@ function LangPicker({ className }: { className: string }) {
     </select>
   );
 }
+
+/** Show or hide the hotspots over the room (2026-12-08): remembered in this browser. */
+function setHotspotsShown(on: boolean) {
+  try { localStorage.setItem('threedview.hotspots', on ? '1' : '0'); } catch { /* private mode */ }
+  setUiConfig({ hotspots: on });
+}
+const sceneHasHotspots = (id: string) => hotspotsFor(id).length > 0;
 
 function setHd(on: boolean) {
   try { localStorage.setItem('threedview.hd', on ? '1' : '0'); } catch { /* private mode */ }
@@ -978,7 +1072,7 @@ function HelpPanel({ walking, isTouch, onClose }: { walking: boolean; isTouch: b
   );
 }
 
-function FirstRunHint({ walking, aerial, fly }: { walking: boolean; aerial: boolean; fly: boolean }) {
+function FirstRunHint({ walking, aerial, fly, pano }: { walking: boolean; aerial: boolean; fly: boolean; pano?: boolean }) {
   const [gone, setGone] = useState(false);
   const tr = useT();
   const t = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -989,7 +1083,9 @@ function FirstRunHint({ walking, aerial, fly }: { walking: boolean; aerial: bool
   if (gone) return null;
   return (
     <div className="vw-hint">
-      {fly ? (
+      {pano ? (
+        <><span className="vw-hint-k">{tr('Drag')}</span> {tr('to look around')}<span className="vw-hint-sep" /><span className="vw-hint-k">{tr('Scroll')}</span> {tr('to zoom')}</>
+      ) : fly ? (
         <>
           <span className="vw-hint-k">W A S D</span> {tr('fly')}<span className="vw-hint-sep" />
           <span className="vw-hint-k">E</span> {tr('up')} <span className="vw-hint-k">Q</span> {tr('down')}<span className="vw-hint-sep" />

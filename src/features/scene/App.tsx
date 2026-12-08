@@ -13,7 +13,7 @@ import { createTour } from './tourSequence';
 import { clearOrbitDistance, findFloorBelow, findStandingSpot, scanOf, surfaceDistance } from './collision';
 import { useCameraDirector } from './useCameraDirector';
 import { useLccWalker } from './useLccWalker';
-import { spawnFor, setSessionSpawn, hydrateScenes, SCENE_BY_ID, firstScene, isPublicTour } from './scenes';
+import { spawnFor, setSessionSpawn, hydrateScenes, SCENE_BY_ID, firstScene, isPublicTour, isPanoFormat } from './scenes';
 import { hasWebGL2, canvasDpr } from './deviceTier';
 import { detectTier, tierProfile } from './lccConfig';
 import { RenderPacer, GlLostNotice } from './renderLoop';
@@ -241,8 +241,14 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
     const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const look = at.clone().addScaledVector(fwd, 3 * u);
     arrival.current = { id: 'arrive', label: '', seconds: 2.6, path: [{ pos: at.toArray(), look: look.toArray() }] };
-    if (SCENE_BY_ID[mgr.activeId]?.format === 'video360' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (isPanoFormat(SCENE_BY_ID[mgr.activeId]?.format) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       arrival.current = null;
+      // No glide to set the view: face the start view, level, now. (It kept the camera's
+      // first lookAt, tilted 30° down, until the visitor's first drag: 2026-12-08.)
+      camera.rotation.set(0, 0, 0);
+      camera.rotateY(yaw);
+      camera.updateMatrixWorld();
+      walkerRef.current?.adoptCameraOrientation();
       return;
     }
     // Mostly back, barely up: a splat looks its best near where the scanner
@@ -440,6 +446,8 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
       progress: mgr.progress,
       ready: mgr.ready,
       failed: mgr.failed,
+      failReason: mgr.failReason,
+      retry: mgr.retry,
       unitScale: mgr.unitScale,
       flying,
       viewpoints: liveViewpoints(mgr.activeId),
@@ -469,7 +477,7 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
     });
   }, [
     mgr.activeId, mgr.activeName, mgr.tagline, mgr.loading, mgr.progress,
-    mgr.ready, mgr.failed, mgr.unitScale, mgr.select, flying, vpTick, playViewport, stopFly, frameAerial, editor, onState
+    mgr.ready, mgr.failed, mgr.failReason, mgr.retry, mgr.unitScale, mgr.select, flying, vpTick, playViewport, stopFly, frameAerial, editor, onState
   ]);
 
   return (

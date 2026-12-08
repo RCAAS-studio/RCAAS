@@ -98,10 +98,37 @@ export function clearManualTier() {
 /* Rules 2-5, 8: the guess                                              */
 /* ------------------------------------------------------------------ */
 
-export function guessTier(): Tier {
+/**
+ * What kind of GPU the WebGL renderer string names (2026-12-08). Integrated
+ * graphics and software rendering overheat or crawl on full-density splats,
+ * so they start on low whatever the CPU and memory say: an 8-core laptop with
+ * Intel UHD used to be guessed high. Unknown (masked, Apple, odd names) falls
+ * back to the CPU/memory rules.
+ */
+export function gpuClass(renderer: string): 'software' | 'integrated' | 'discrete' | 'unknown' {
+  const r = renderer.toLowerCase();
+  if (!r) return 'unknown';
+  if (/swiftshader|llvmpipe|softpipe|basic render|software/.test(r)) return 'software';
+  if (/nvidia|geforce|quadro|rtx|gtx|radeon (rx|pro)|\brx \d{3,4}|arc\(tm\) a\d|arc a\d/.test(r)) return 'discrete';
+  if (/intel|\buhd\b|iris|mali|adreno|powervr|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics|apple gpu/.test(r)) return 'integrated';
+  return 'unknown';
+}
+
+function gpuRenderer(): string {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const dbg = gl?.getExtension('WEBGL_debug_renderer_info');
+    return dbg ? String(gl!.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+  } catch {
+    return '';
+  }
+}
+
+export function guessTier(gpu = gpuClass(gpuRenderer())): Tier {
   try {
     if (navigator.connection?.saveData) return 'low'; // rule 8
   } catch { /* no Network Information API */ }
+  if (gpu === 'software') return 'low';
 
   const coarse = (() => {
     try { return matchMedia('(pointer: coarse)').matches; } catch { return false; }
@@ -109,9 +136,10 @@ export function guessTier(): Tier {
   const cores = navigator.hardwareConcurrency; // undefined on some browsers
   const mem = navigator.deviceMemory; // Chromium only; undefined elsewhere
 
+  if (!coarse && gpu === 'integrated') return 'low'; // laptops on shared graphics: the overheating ones
   if (coarse && mem === undefined) return 'medium'; // rule 2: iOS gives us almost nothing
   if (coarse && (mem !== undefined && mem <= 4 || cores !== undefined && cores <= 6)) return 'low'; // rule 3
-  if (!coarse && (mem ?? 0) >= 8 && (cores ?? 0) >= 8) return 'high'; // rule 4
+  if (!coarse && gpu !== 'integrated' && (mem ?? 0) >= 8 && (cores ?? 0) >= 8) return 'high'; // rule 4
   return 'medium'; // rule 5: default when unsure
 }
 
@@ -239,6 +267,8 @@ export function canvasDpr({ tier, tierDpr, dropped = false, deviceDpr, cssWidth,
   tier: Tier; tierDpr: number; dropped?: boolean; deviceDpr: number; cssWidth: number; cssHeight: number; touch: boolean;
 }): number {
   let dpr = tierDpr;
+  // A PC measured too slow at the lowest tier: draw fewer pixels than its screen (2026-12-08)
+  if (!touch && dropped && tier === 'low') dpr = Math.min(dpr, 0.75);
   const area = cssWidth * cssHeight;
   if (touch && !(dropped && tier === 'low') && area > 0) {
     dpr = Math.max(dpr, Math.sqrt((TOUCH_BUDGET_MP[tier] * 1e6) / area));

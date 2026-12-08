@@ -6,6 +6,7 @@ import {
   type BookableHotspot, type EventSession, type Reservation, type ReservationStatus, type SiteBooking, type SiteEvents, type SiteStays
 } from '../../../../lib/api';
 import { useStudioSession } from '../../../../features/auth/useStudioSession';
+import { StudioAccount } from '../../../../features/studio/StudioAccount';
 import '../../../../features/studio/editor.css';
 import '../site/site-editor.css';
 
@@ -227,6 +228,7 @@ export default function ReservationsPage({ params }: { params: Promise<{ propert
         {error && <span className="se-err" role="alert">{error}</span>}
         <button onClick={load}>Refresh</button>
         {!staff && <a className="se-open" href={`/studio/${encodeURIComponent(id)}/site`}>Booking setup</a>}
+        <StudioAccount />
       </header>
 
       <main className="se-body">

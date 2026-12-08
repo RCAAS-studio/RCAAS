@@ -11,6 +11,7 @@ import { useSession } from '../../auth/useSession';
 import { useClickOutside } from '../../../hooks/useClickOutside';
 import { AccountMenu } from './AccountMenu';
 import { withBase } from '../../../lib/basePath';
+import { studioHref } from '../../../lib/hosts';
 
 /* The site's nav, in the earlier rcaas.tech site's design (2026-10-05/06)
  * with this site's pages and colours:
@@ -255,7 +256,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenP
             <AccountMenu user={user} onSignedOut={() => setUser(null)} compact />
           ) : (
             // plain <a>: the studio is its own app and needs a full page load
-            <a href="/login" className="snav-quiet">
+            <a href={studioHref('/login')} className="snav-quiet">
               Sign in
             </a>
           )}
@@ -632,7 +633,7 @@ const MobileMenu: React.FC<{
             </button>
             {/* plain <a>: the studio is its own app and needs a full page load */}
             <a
-              href={signedIn ? '/studio' : '/login'}
+              href={studioHref(signedIn ? '/studio' : '/login')}
               className="loro-btn-secondary inline-flex min-h-[50px] w-full items-center justify-center gap-2 text-[15px] font-semibold"
             >
               {signedIn && <LayoutDashboard className="h-4 w-4 text-accent" aria-hidden="true" />}

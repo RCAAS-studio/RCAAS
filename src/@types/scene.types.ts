@@ -147,7 +147,7 @@ export interface Track {
  *  studio, src/features/studio/modelConvert.ts) loaded whole by src/features/scene/meshModel.ts;
  *  video360 is an equirectangular 360 camera video, streamed and shown
  *  around the viewer by src/features/scene/panoModel.ts. */
-export type ModelFormat = 'lcc2' | 'glb' | 'video360';
+export type ModelFormat = 'lcc2' | 'glb' | 'video360' | 'image360';
 
 export interface SplatVariant {
   assetId: string;

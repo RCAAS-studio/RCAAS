@@ -208,3 +208,20 @@ p.up-slot-error { color: var(--ed-danger); font-size: 11.5px; margin: 0; }
 .up-axis select:focus { outline: none; border-color: var(--ed-signal); }
 /* files a model named that weren't picked: a warning, not an error */
 .up-miss { color: var(--ed-text); }
+
+/* Kind of space, and 360 photos (PanoPhotoUploader.tsx, 2026-12-08) */
+.up-mode { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 16px; border: 1px solid var(--ed-line); border-radius: 999px; }
+.up-mode button { appearance: none; border: 0; background: transparent; color: var(--ed-text-dim); font: 500 12.5px var(--sans); padding: 6px 12px; border-radius: 999px; cursor: pointer; }
+.up-mode button.on { background: var(--ed-raise); color: var(--ed-text); }
+.up-mode button:focus-visible { outline: 2px solid var(--ed-signal); outline-offset: 1px; }
+.up-field small { font-weight: 400; color: var(--ed-text-dim); text-transform: none; letter-spacing: 0; }
+.up-pano-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; max-height: 320px; overflow: auto; }
+.up-pano-row { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center; padding: 6px; border: 1px solid var(--ed-line); border-radius: 10px; }
+.up-pano-row img { width: 96px; height: 48px; object-fit: cover; border-radius: 6px; background: var(--ed-raise); }
+.up-pano-row input { width: 100%; background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--ed-text); font: 500 13px var(--sans); padding: 4px 6px; }
+.up-pano-row input:hover:not(:disabled), .up-pano-row input:focus { border-color: var(--ed-line-lit); outline: none; }
+.up-pano-row .up-slot-hint { margin: 2px 6px 0; }
+.up-pano-row.is-invalid, .up-pano-row.is-error { border-color: var(--ed-danger); }
+.up-pano-row.is-done img { opacity: 0.6; }
+.up-pano-actions { display: flex; gap: 10px; justify-content: flex-end; align-items: center; margin-top: 10px; }
+.up-pano-actions .up-create { width: auto; margin: 0; }
