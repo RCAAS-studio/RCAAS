@@ -65,11 +65,12 @@ test('the publication CLI fails closed for empty output and unapproved indexable
   }
 });
 
-test('removed industries and the Learn hub stay out of discovery', () => {
-  const hub = buildMarketingGraph('/industries/')['@graph'].find(node => node['@type'] === 'CollectionPage');
-  assert.doesNotMatch(pageMeta('/industries/').description, /insur|factor|gaming/i);
-  assert.doesNotMatch(JSON.stringify(hub), /non-life-insurance|\/factories\/|\/industries\/gaming\//);
-  assert.ok(hub.mainEntity.itemListElement.length >= 5);
+test('factories, insurance and gaming are published industries; the Learn hub is gone', () => {
+  const hub = JSON.stringify(buildMarketingGraph('/industries/')['@graph'].find(node => node['@type'] === 'CollectionPage'));
+  for (const slug of ['factories', 'non-life-insurance', 'gaming']) {
+    assert.ok(hub.includes(`/industries/${slug}/`), slug);
+    assert.doesNotMatch(pageMeta(`/industries/${slug}/`).robots ?? '', /noindex/);
+  }
   assert.ok(!ROUTES.some(route => route.startsWith('/learn')));
 });
 

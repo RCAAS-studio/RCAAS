@@ -15,7 +15,8 @@ export const revalidate = 3600;
 // Their privacy and terms pages are drafts marked noindex, so they're left out, as in their sitemap.
 const LISTED_PAGES = [
   '/', '/services', '/industries', '/work', '/platform', '/how-we-work', '/blog', '/about', '/faq', '/contact', '/gallery',
-  '/industries/banking-financial-institutions', '/industries/education', '/industries/filmmaking', '/industries/government-municipalities',
+  '/industries/banking-financial-institutions', '/industries/education', '/industries/factories', '/industries/filmmaking', '/industries/gaming',
+  '/industries/government-municipalities', '/industries/non-life-insurance',
   '/industries/heritage-culture', '/industries/hospitality-tourism', '/industries/nonprofit-international-development',
   '/industries/real-estate-architecture',
   '/services/digital-twins', '/services/digital-twins/3d-laser-scanning', '/services/digital-twins/drone-mapping',

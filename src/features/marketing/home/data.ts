@@ -19,10 +19,13 @@ export const HOME_CARD_COPY: Record<string, { tag: string; line: string }> = {
 export const INDUSTRY_IMAGES: Record<string, { src: string; tall?: boolean }> = {
   'hospitality-tourism': { src: IMG['home/industry-hospitality-tourism'], tall: true },
   education: { src: IMG['home/industry-education'] },
+  factories: { src: IMG['home/industry-factories'] },
   'heritage-culture': { src: IMG['home/industry-heritage-culture'], tall: true },
   'government-municipalities': { src: IMG['home/industry-government-municipalities'] },
+  gaming: { src: IMG['home/industry-gaming'], tall: true },
   filmmaking: { src: IMG['home/industry-filmmaking'] },
   'real-estate-architecture': { src: IMG['home/industry-real-estate-architecture'] },
+  'non-life-insurance': { src: IMG['home/industry-non-life-insurance'] },
   'banking-financial-institutions': { src: IMG['home/industry-banking-financial-institutions'] },
   'nonprofit-international-development': { src: IMG['home/industry-nonprofit-international-development'] },
 };

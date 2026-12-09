@@ -31,8 +31,11 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     ['Hotels & Tourism', '/industries/hospitality-tourism/'],
     ['Education & Campuses', '/industries/education/'],
     ['Real Estate & Architecture', '/industries/real-estate-architecture/'],
+    ['Factories', '/industries/factories/'],
     ['Heritage & Culture', '/industries/heritage-culture/'],
     ['Government & Municipalities', '/industries/government-municipalities/'],
+    ['Non-life Insurance', '/industries/non-life-insurance/'],
+    ['Gaming', '/industries/gaming/'],
     ['Filmmaking', '/industries/filmmaking/'],
     ['Nonprofit & Development', '/industries/nonprofit-international-development/'],
     ['Banks & Financial Institutions', '/industries/banking-financial-institutions/']

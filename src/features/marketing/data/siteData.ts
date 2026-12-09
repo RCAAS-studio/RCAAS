@@ -109,7 +109,16 @@ export const INDUSTRIES: Industry[] = [
     link: '/industries/real-estate-architecture/',
     badge: 'Real Estate & Architecture',
   },
-
+  {
+    id: 'factories',
+    slug: 'factories',
+    title: 'Factories',
+    goalHeadline: 'Plan, maintain and show your plant from reality.',
+    whoItsFor: 'Factories, manufacturing plants, warehouses, industrial estates',
+    summary: 'Measured records for layout and maintenance, and tours that show your facility.',
+    link: '/industries/factories/',
+    badge: 'Factories',
+  },
   {
     id: 'heritage-culture',
     slug: 'heritage-culture',
@@ -131,8 +140,26 @@ export const INDUSTRIES: Industry[] = [
     link: '/industries/government-municipalities/',
     badge: 'Government & Municipalities',
   },
-
-
+  {
+    id: 'non-life-insurance',
+    slug: 'non-life-insurance',
+    title: 'Non-life Insurance',
+    goalHeadline: 'See the risk. Document the loss.',
+    whoItsFor: 'Non-life insurers, reinsurers, loss adjusters, risk surveyors',
+    summary: 'Measured 3D records of insured properties for underwriting, claims and loss adjusting.',
+    link: '/industries/non-life-insurance/',
+    badge: 'Non-life Insurance',
+  },
+  {
+    id: 'gaming',
+    slug: 'gaming',
+    title: 'Gaming',
+    goalHeadline: 'Build game worlds from real places.',
+    whoItsFor: 'Game studios, developers, simulation and virtual production teams',
+    summary: 'Game-ready environments and props made from real locations, objects and heritage sites.',
+    link: '/industries/gaming/',
+    badge: 'Gaming',
+  },
   {
     id: 'filmmaking',
     slug: 'filmmaking',
