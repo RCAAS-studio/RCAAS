@@ -53,7 +53,6 @@ export const FAQ_GROUPS: FaqGroup[] = [
         question: "What's the difference between a 3D tour and a 360° tour?",
         answer:
           'A 360° tour is a set of panoramic photos you jump between. A 3D tour is a full model of the place that people move through freely and see from any angle.',
-        link: { label: 'Full comparison', path: '/learn/3d-virtual-tour-vs-360-tour-vs-video/' },
         onHome: true,
       },
     ],
@@ -169,9 +168,7 @@ export const FAQ_TOPICS: { topic: string; path: RoutePath }[] = [
   { topic: 'Heritage and sacred sites', path: '/industries/heritage-culture/#faq' as RoutePath },
   { topic: 'Hotels', path: '/industries/hospitality-tourism/#faq' as RoutePath },
   { topic: 'Schools and colleges', path: '/industries/education/#faq' as RoutePath },
-  { topic: 'Factories', path: '/industries/factories/#faq' as RoutePath },
   { topic: 'Game worlds and assets', path: '/services/game-worlds-assets/#faq' as RoutePath },
-  { topic: 'Non-life insurance', path: '/industries/non-life-insurance/#faq' as RoutePath },
   { topic: 'Filmmaking and production', path: '/industries/filmmaking/#faq' as RoutePath },
   { topic: 'Nonprofits and development', path: '/industries/nonprofit-international-development/#faq' as RoutePath },
   { topic: 'Banks and lenders', path: '/industries/banking-financial-institutions/#faq' as RoutePath },

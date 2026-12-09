@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Variants } from 'framer-motion';
-import { ArrowRight, BookOpen, ChevronDown, CircleHelp, Handshake, Info, LayoutDashboard, Mail, Newspaper, Plus, Workflow } from 'lucide-react';
+import { ArrowRight, ChevronDown, CircleHelp, Handshake, Info, Mail, Newspaper, Plus, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { RoutePath } from '../types';
 import { PILLARS, INDUSTRIES } from '../data/siteData';
 import { CASE_STUDY_CONTENT, caseStudyPath } from '../content/work';
 import { PILLAR_ICONS, industryIcon } from '../data/icons';
 import { IMG, srcSetFor } from '../data/images';
-import { useSession } from '../../auth/useSession';
 import { useClickOutside } from '../../../hooks/useClickOutside';
-import { AccountMenu } from './AccountMenu';
 import { withBase } from '../../../lib/basePath';
-import { studioHref } from '../../../lib/hosts';
 
 /* The site's nav, in the earlier rcaas.tech site's design (2026-10-05/06)
  * with this site's pages and colours:
@@ -48,9 +45,8 @@ const ABOUT_GROUPS: { heading: string; items: { label: string; line: string; pat
     ],
   },
   {
-    heading: 'Learn',
+    heading: 'Read',
     items: [
-      { label: 'Learn hub', line: 'Guides to 3D, VR and capture', path: '/learn/', icon: BookOpen },
       { label: 'Blog', line: 'Stories from the field', path: '/blog/', icon: Newspaper },
       { label: 'FAQ', line: 'Quick answers', path: '/faq/', icon: CircleHelp },
     ],
@@ -63,7 +59,7 @@ const WORK_STATUS = {
   'in-progress': { label: 'In progress', cls: 'bg-amber-50 text-amber-700 ring-amber-600/20' },
 } as const;
 
-const ABOUT_SECTIONS = ['/about', '/how-we-work', '/learn', '/blog', '/faq', '/contact'];
+const ABOUT_SECTIONS = ['/about', '/how-we-work', '/blog', '/faq', '/contact'];
 
 const LINKS: { path: RoutePath; label: string; drop?: DropKey; on: (p: string) => boolean }[] = [
   { path: '/services/', label: 'What we create', drop: 'services', on: (p) => p.startsWith('/services') },
@@ -103,7 +99,6 @@ const NavLink: React.FC<
 export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenPlanner }) => {
   const navRef = useRef<HTMLElement | null>(null);
   const linksRef = useRef<HTMLElement | null>(null);
-  const [user, setUser] = useSession();
   const [drop, setDrop] = useState<DropKey | null>(null);
   const [menu, setMenu] = useState(false);
   const shutTimer = useRef(0);
@@ -252,14 +247,6 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenP
         </nav>
 
         <div className="snav-actions">
-          {user ? (
-            <AccountMenu user={user} onSignedOut={() => setUser(null)} compact />
-          ) : (
-            // plain <a>: the studio is its own app and needs a full page load
-            <a href={studioHref('/login')} className="snav-quiet">
-              Sign in
-            </a>
-          )}
           <button type="button" onClick={plan} className="snav-primary">
             Plan your experience
           </button>
@@ -304,7 +291,6 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenP
             currentPath={currentPath}
             go={go}
             plan={plan}
-            signedIn={user ? user.name : null}
             onClose={() => setMenu(false)}
           />
         )}
@@ -495,7 +481,7 @@ const NavDrop: React.FC<{ which: DropKey; go: (p: RoutePath) => void; onEnter: (
           ))}
         </div>
         <motion.aside variants={rise} className="grid content-start gap-3.5 pt-3.5">
-          <p className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">Kathmandu · 27.72° N, 85.32° E</p>
+          <p className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">Chakupat, Lalitpur · 27.68° N, 85.33° E</p>
           <p className="text-[13px] leading-relaxed text-muted">
             Geomatics engineers and game developers turning real places into experiences people can walk.
           </p>
@@ -535,9 +521,8 @@ const MobileMenu: React.FC<{
   currentPath: string;
   go: (p: RoutePath) => void;
   plan: () => void;
-  signedIn: string | null;
   onClose: () => void;
-}> = ({ currentPath, go, plan, signedIn, onClose }) => {
+}> = ({ currentPath, go, plan, onClose }) => {
   const [unfolded, setUnfolded] = useState<string | null>(null);
   // Only ever mounted after a tap, so the window is there to measure.
   const shut = `inset(0px 0px ${Math.max(0, window.innerHeight - 20 - BAR)}px 0px round 22px)`;
@@ -631,17 +616,8 @@ const MobileMenu: React.FC<{
             <button type="button" onClick={plan} className="loro-btn-primary min-h-[50px] w-full text-[15px]">
               Plan your experience
             </button>
-            {/* plain <a>: the studio is its own app and needs a full page load */}
-            <a
-              href={studioHref(signedIn ? '/studio' : '/login')}
-              className="loro-btn-secondary inline-flex min-h-[50px] w-full items-center justify-center gap-2 text-[15px] font-semibold"
-            >
-              {signedIn && <LayoutDashboard className="h-4 w-4 text-accent" aria-hidden="true" />}
-              {signedIn ? 'Open studio' : 'Sign in'}
-            </a>
-            {signedIn && <p className="text-center text-xs text-muted">Signed in as {signedIn}</p>}
             <p className="mt-1 text-center font-mono text-[11px] tracking-wider text-zinc-500" aria-hidden="true">
-              Kathmandu · 27.72° N, 85.32° E
+              Chakupat, Lalitpur · 27.68° N, 85.33° E
             </p>
           </motion.div>
         </motion.nav>

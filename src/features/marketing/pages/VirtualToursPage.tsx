@@ -572,10 +572,10 @@ export const VirtualToursPage: React.FC<VirtualToursPageProps> = ({ onNavigate, 
             <div className="flex items-center gap-4 text-xs font-mono">
               <button
                 type="button"
-                onClick={() => onNavigate('/learn/3d-virtual-tour-vs-360-tour-vs-video/')}
+                onClick={() => onNavigate('/faq/')}
                 className="text-zinc-700 hover:text-accent transition-colors flex items-center gap-1.5"
               >
-                <span>Read the full comparison</span>
+                <span>More answers in the FAQ</span>
                 <span>→</span>
               </button>
             </div>

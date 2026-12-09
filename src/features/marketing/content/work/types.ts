@@ -2,7 +2,6 @@ import type { RoutePath } from '../../types';
 
 // A case study (spec §6.8), following the story template:
 // Snapshot → Live experience → Challenge → Story → What we built → Results → Client voice → Gallery → What we used → Next.
-// Text may contain [[TBI: …]] / [[TBC: …]] placeholders.
 export interface CaseStudyContent {
   slug: string;
   // Shown on the nav's Work menu (2026-10-26, from the old site's list; Chilancho to confirm).
@@ -35,8 +34,8 @@ export interface CaseStudyContent {
   clientVoicePending: string;
   results?: string;
   clientVoice?: { quote: string; name: string; role: string };
-  gallery: string[];
-  galleryAlt?: string;
+  // Photos of the place; the section is hidden while there are none. `credit` for photos not taken by RCAAS.
+  gallery: { src: string; alt: string; caption: string; credit?: { name: string; license: string; url: string } }[];
   used: { label: string; path: RoutePath }[];
   usedPending?: string;
   industry: { label: string; path: RoutePath };

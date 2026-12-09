@@ -11,7 +11,7 @@ const DEFAULT_MARQUEE_ITEMS = [
   'Schools and campuses',
   'Heritage sites',
   'Property and architecture',
-  'Factories',
+  'Banks and lenders',
   '3D virtual tours',
   'VR and AR',
   'Fly-through films',

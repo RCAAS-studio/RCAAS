@@ -13,7 +13,6 @@ import {
 } from '../content/blog';
 import type { BlogCategory } from '../content/blog';
 import { BlogCard } from '../components/BlogCard';
-import { Placeholder } from '../components/Placeholder';
 import { fadeUp, linkHandler, pageShellClass } from '../components/GuideParts';
 
 interface BlogHubPageProps {
@@ -187,14 +186,14 @@ export const BlogHubPage: React.FC<BlogHubPageProps> = ({ page, onNavigate }) =>
             </span>
             <h2 className="text-2xl font-bold tracking-tight text-ink font-display">Looking for straight answers?</h2>
             <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
-              Our guides explain 3D tours, Gaussian splatting and planning a project.
+              Cost, timelines, how people view a tour, who owns it: our FAQ answers the common questions.
             </p>
             <a
-              href="/learn/"
-              onClick={goToLink('/learn/')}
+              href="/faq/"
+              onClick={goToLink('/faq/')}
               className="mt-6 inline-flex w-fit items-center gap-1 text-xs font-mono font-semibold text-accent hover:text-accent-strong"
             >
-              Visit Learn <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              Read the FAQ <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           </motion.section>
 
@@ -204,7 +203,7 @@ export const BlogHubPage: React.FC<BlogHubPageProps> = ({ page, onNavigate }) =>
             </span>
             <h2 className="text-2xl font-bold tracking-tight text-ink font-display">Follow our work</h2>
             <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
-              We share capture days and new projects on <Placeholder>[[TBI: LinkedIn, Facebook, Instagram, YouTube links]]</Placeholder>.
+              New capture days and projects appear here first. Follow along with the RSS feed, or sign up at the foot of any page.
             </p>
             {BLOG_LAUNCHED ? (
               <a href="/blog/rss.xml" className="mt-6 inline-flex w-fit items-center gap-1.5 text-xs font-mono font-semibold text-accent hover:text-accent-strong">

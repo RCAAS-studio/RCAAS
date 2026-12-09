@@ -3,7 +3,6 @@ import dynamic from 'next/dynamic';
 import { useMarketingPageProps } from '../routing/MarketingActions';
 const IndustriesPage = dynamic(() => import('../pages/IndustriesPage').then(module => module.IndustriesPage));
 const WorkPage = dynamic(() => import('../pages/WorkPage').then(module => module.WorkPage));
-const LearnPage = dynamic(() => import('../pages/LearnPage').then(module => module.LearnPage));
 const PlatformPage = dynamic(() => import('../pages/PlatformPage').then(module => module.PlatformPage));
 const HowWeWorkPage = dynamic(() => import('../pages/HowWeWorkPage').then(module => module.HowWeWorkPage));
 const AboutPage = dynamic(() => import('../pages/AboutPage').then(module => module.AboutPage));
@@ -24,11 +23,6 @@ export function IndustriesIndexEntry() {
 export function WorkIndexEntry() {
   const props = useMarketingPageProps();
   return <WorkPage {...props} />;
-}
-
-export function LearnIndexEntry() {
-  const props = useMarketingPageProps();
-  return <LearnPage {...props} />;
 }
 
 export function PlatformEntry() {

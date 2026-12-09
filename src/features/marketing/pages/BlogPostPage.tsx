@@ -12,6 +12,8 @@ import { SplatEmbed } from '../components/SplatEmbed';
 import { fadeUp, linkHandler, pageShellClass, primaryButtonClass } from '../components/GuideParts';
 import { withBase } from '../../../lib/basePath';
 import { srcSetFor } from '../data/images';
+import { SITE_URL } from '../../../lib/shareMeta';
+import { postPath } from '../content/blog';
 
 interface BlogPostPageProps {
   post: BlogPost;
@@ -109,7 +111,9 @@ export const BlogPostPage: React.FC<BlogPostPageProps> = ({ post, onNavigate }) 
   const related = relatedPosts(post);
   const hasRelated = Boolean(post.relatedWork?.length || post.relatedServices?.length || post.relatedIndustries?.length);
 
-  const url = typeof window !== 'undefined' ? window.location.href.split('#')[0] : '';
+  // the canonical address, the same on the server and in the browser: read from window.location it
+  // differed after hydration, and React kept the server's empty share links
+  const url = `${SITE_URL}${postPath(post)}`;
   const shareLinks: { network: string; label: string; icon: LucideIcon; href: string }[] = [
     { network: 'linkedin', label: 'LinkedIn', icon: Linkedin, href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}` },
     { network: 'facebook', label: 'Facebook', icon: Facebook, href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}` },
@@ -190,7 +194,7 @@ export const BlogPostPage: React.FC<BlogPostPageProps> = ({ post, onNavigate }) 
                       {author.role ? `, ${author.role}` : ''}
                     </>
                   ) : (
-                    <Placeholder>[[TBI: name, role]]</Placeholder>
+                    'The RCAAS team'
                   )}
                 </span>
                 <span className="text-zinc-300" aria-hidden="true">·</span>
@@ -246,18 +250,16 @@ export const BlogPostPage: React.FC<BlogPostPageProps> = ({ post, onNavigate }) 
               </motion.aside>
             )}
 
-            {/* 9. AUTHOR BOX */}
-            <motion.aside {...fadeUp} className="mt-8 rounded-2xl border border-line bg-white p-6 flex flex-col sm:flex-row gap-5 shadow-xs">
+            {/* 9. AUTHOR BOX: a named author only */}
+            {author && <motion.aside {...fadeUp} className="mt-8 rounded-2xl border border-line bg-white p-6 flex flex-col sm:flex-row gap-5 shadow-xs">
               <span className="w-20 h-20 rounded-2xl overflow-hidden bg-surface-sunken border border-line shrink-0">
-                {author?.photo && <img loading="lazy" decoding="async" src={withBase(author.photo)} srcSet={srcSetFor(withBase(author.photo))} alt="" className="w-full h-full object-cover" />}
+                {author.photo && <img loading="lazy" decoding="async" src={withBase(author.photo)} srcSet={srcSetFor(withBase(author.photo))} alt="" className="w-full h-full object-cover" />}
               </span>
               <div className="flex-1">
                 <h2 className="text-xs font-mono uppercase tracking-wider text-zinc-500 font-semibold">Written by</h2>
-                <p className="mt-1 text-lg font-bold text-zinc-900 font-display">{author?.name ?? <Placeholder>[[TBI: author]]</Placeholder>}</p>
-                <p className="text-xs font-mono text-accent-strong">{author?.discipline ?? <Placeholder>[[TBI: discipline]]</Placeholder>}</p>
-                <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
-                  {author?.bio ? author.bio.split('. ')[0].replace(/\.?$/, '.') : <Placeholder>[[TBI: one-line bio]]</Placeholder>}
-                </p>
+                <p className="mt-1 text-lg font-bold text-zinc-900 font-display">{author.name}</p>
+                <p className="text-xs font-mono text-accent-strong">{author.discipline}</p>
+                {author.bio && <p className="mt-2 text-sm text-zinc-600 leading-relaxed">{author.bio.split('. ')[0].replace(/\.?$/, '.')}</p>}
                 <a
                   href="/about/#team"
                   onClick={goToLink('/about/#team' as RoutePath)}
@@ -266,7 +268,7 @@ export const BlogPostPage: React.FC<BlogPostPageProps> = ({ post, onNavigate }) 
                   Meet the team <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               </div>
-            </motion.aside>
+            </motion.aside>}
 
             {/* 10. SHARE */}
             <div className="mt-8 flex flex-col sm:flex-row sm:items-center gap-4 py-6 border-y border-line">

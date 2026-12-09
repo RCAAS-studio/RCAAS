@@ -22,11 +22,10 @@ export const GOALS: { label: string; types: string[] }[] = [
   { label: 'More bookings or visits', types: ['hospitality', '3d-tour', 'immersive'] },
   { label: 'More applications or enrolments', types: ['education'] },
   { label: 'Sell or lease property', types: ['real-estate'] },
-  { label: 'Design or renovation data', types: ['digital-twin', 'laser-scanning', 'factories'] },
+  { label: 'Design or renovation data', types: ['digital-twin', 'laser-scanning'] },
   { label: 'Mapping or survey', types: ['drone-mapping', 'government'] },
   { label: 'Preserve heritage', types: ['heritage', 'research'] },
   { label: 'Films or storytelling', types: ['storytelling', 'filmmaking'] },
-  { label: 'Risk surveys or claims records', types: ['insurance'] },
   { label: 'Game worlds or assets', types: ['gaming', 'game-assets'] },
   { label: 'Track site progress for a loan or facility', types: ['banking', 'finance'] },
   { label: 'Show a project site to funders or partners', types: ['nonprofit', 'development'] },
@@ -213,7 +212,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ currentPath, onNavigat
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
             <span className="font-semibold text-zinc-900">Contact</span>
             <span className="text-zinc-500">·</span>
-            <span>Kathmandu, Nepal</span>
+            <span>Chakupat, Lalitpur</span>
           </motion.div>
 
           <motion.h1

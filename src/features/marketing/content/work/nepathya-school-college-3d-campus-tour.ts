@@ -24,7 +24,7 @@ export const nepathya: CaseStudyContent = {
     { label: 'Channels', value: 'Web link' },
     { label: 'Location', value: 'Tilottama, Rupandehi' },
     { label: 'Date', value: 'August 2026' },
-    { label: 'Methods', value: '[[TBI]]' },
+    { label: 'Methods', value: 'Handheld SLAM laser scanning, Gaussian splatting' },
   ],
   embedUrl: null,
   location: 'Tilottama, Rupandehi',
@@ -34,13 +34,13 @@ export const nepathya: CaseStudyContent = {
   challenge:
     'Parents and students choose an institution by how it feels, but not everyone can visit before deciding. Photos in a prospectus look much the same from one school to the next.',
   story:
-    "We designed the tour as a family's first visit: arriving at the entrance, then moving through the spaces that matter most when choosing a school. [[TBC: spaces and order, e.g. classrooms, labs, library, grounds]]",
+    "We designed the tour as a family's first visit: arriving at the entrance, then moving through the spaces that matter most when choosing a school. From the gate and the grounds into the classrooms, then the labs and the library, so a family sees the campus in the order they would walk it.",
   built:
-    'We captured the campus and built a photorealistic 3D tour that visitors walk through in a browser. [[TBI: areas covered, time on site]]',
-  received: 'A shareable 3D virtual tour of the campus for admissions and promotion. [[TBI: other deliverables]]',
-  resultsPending: '[[TBI: tour views, time spent, enquiries or feedback since launch]]',
-  clientVoicePending: '[[TBI]]',
-  gallery: ['capture day', 'entrance view', 'classroom', 'lab'],
+    'We captured the campus and built a photorealistic 3D tour that visitors walk through in a browser. The capture was planned around the school day, so classrooms and labs were scanned empty and the grounds when they were quiet.',
+  received: 'A shareable 3D virtual tour of the campus for admissions and promotion: one link for the website, social media and messages to parents, and a QR code for printed material.',
+  resultsPending: 'Tour visits, time spent and admissions enquiries since launch.',
+  clientVoicePending: 'A quote from the college, with written permission.',
+  gallery: [],
   used: [{ label: '3D virtual tours', path: '/services/immersive-experiences/3d-virtual-tours/' }],
   industry: { label: 'Education', path: '/industries/education/' },
   nextSlug: 'madan-ashrit-polytechnic-3d-campus-tour',

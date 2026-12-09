@@ -746,7 +746,9 @@ export interface FinishOptions {
  */
 async function finishUpload<T>(assetId: string, kind: '' | 'audio' | 'video360' | 'image360', { onProcessing, ...body }: FinishOptions = {}): Promise<T | null> {
   const url = `/api/assets/${encodeURIComponent(assetId)}/finalize`;
-  let view = await request<FinalizeView<T>>(`${url}${kind ? `?kind=${kind}` : ''}`, { method: 'POST', body: JSON.stringify(body) });
+  let view = await request<FinalizeView<T>>(`${url}?async=1${kind ? `&kind=${kind}` : ''}`, { method: 'POST', body: JSON.stringify(body) });
+  // an API from before background finalize answers with the result itself
+  if (view && !('status' in view)) return view as unknown as T;
   for (let wait = 500, misses = 0; view?.status === 'processing';) {
     onProcessing?.();
     await new Promise((r) => setTimeout(r, wait));

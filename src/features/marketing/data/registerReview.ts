@@ -9,7 +9,7 @@ export const REGISTER_REVIEW: Partial<Record<string, Review>> = {
   G03: { status: 'Confirmed', simulatedValue: 'Turn real places into experiences that move people. Owner-confirmed 3 Nov.' },
   G04: { status: 'Needs verification', simulatedValue: 'Host routing and URL helpers exist; public DNS/TLS has not been verified.', nextAction: 'Configure the intended production hosts, rebuild and check HTTPS and redirects.' },
   G05: { status: 'Implemented locally', simulatedValue: 'Existing RCAAS logo, favicon and light/red palette are wired into the site.' },
-  G06: { status: 'Confirmed', simulatedValue: 'Phone, WhatsApp, email, Kageshwori-Manohara address and office hours come from SITE_METADATA; owner-confirmed.' },
+  G06: { status: 'Confirmed', simulatedValue: 'Phone, WhatsApp, email, Chakupat, Lalitpur address and office hours come from SITE_METADATA; owner-confirmed.' },
   G07: { status: 'To Be Input', simulatedValue: 'Company social profiles have no confirmed URLs.', nextAction: 'Supply official company profiles. Personal team links do not establish company profiles.' },
   G08: { status: 'To Be Input', nextAction: 'Supply the verified Google Business Profile URL and approved categories.' },
   G09: { status: 'Confirmed', simulatedValue: 'Founded 2026; registration remains pending. Source keeps registrationPending=true.' },

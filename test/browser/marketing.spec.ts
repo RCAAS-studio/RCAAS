@@ -60,7 +60,7 @@ test('content families reject missing slugs and legacy aliases retain redirects'
   }
   // The static export provides an HTML redirect; Next supplies HTTP 308.
   if (!process.env.PLAYWRIGHT_BASE_URL) {
-    for (const [from, to] of [['/how-it-works/', '/how-we-work'], ['/gaussian-splatting/', '/learn/what-is-gaussian-splatting']]) {
+    for (const [from, to] of [['/how-it-works/', '/how-we-work'], ['/gaussian-splatting/', '/blog/gaussian-splatting-in-2026-what-changed-for-3d-tours'], ['/learn/', '/blog']]) {
       const response = await request.get(`.${from}`);
       expect(response.ok(), from).toBeTruthy();
       expect(new URL(response.url()).pathname.replace(/\/$/, '')).toBe(to);

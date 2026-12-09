@@ -22,8 +22,8 @@ export function buildMarketingGraph(currentPath: string, metadata = pageMeta(cur
     telephone: SITE_METADATA.phone,
     address: {
       '@type': 'PostalAddress',
-      streetAddress: 'Kageshwori-Manohara',
-      addressLocality: 'Kathmandu',
+      streetAddress: 'Chakupat',
+      addressLocality: 'Lalitpur',
       addressRegion: 'Bagmati',
       addressCountry: 'NP',
     },

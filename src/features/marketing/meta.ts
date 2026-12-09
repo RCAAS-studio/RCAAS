@@ -4,7 +4,6 @@
 import { SITE_METADATA } from './data/siteData';
 import { GAME_WORLDS } from './data/gameWorlds';
 import { PRIVACY_DRAFT, TERMS_DRAFT } from './data/legal';
-import { isGuidePublished } from './data/guides';
 import { BLOG_LAUNCHED, VISIBLE_POSTS, BLOG_PAGE_SIZE, findPost, metaTitleFor, postIsIndexable } from './content/blog';
 import type { BlogPost } from './content/blog';
 import { findCaseStudy, isCaseStudyPublished } from './content/work';
@@ -99,18 +98,6 @@ export function pageMeta(currentPath: string) {
   } else if (currentPath.startsWith('/how-we-work')) {
     title = 'How We Work: From Real Place to Experience | RCAAS';
     metaDesc = 'How RCAAS turns a real place into an accurate 3D experience: our five-step process, our engineering and game-development team, toolkit and quality promise.';
-  } else if (currentPath.startsWith('/learn/planning-a-3d-experience-cost-and-timeline')) {
-    title = '3D Virtual Tour Cost & Timeline in Nepal | RCAAS';
-    metaDesc = 'What a 3D virtual tour or immersive experience costs in Nepal, what affects the price, how long it takes, and how to prepare. A transparent guide from RCAAS.';
-  } else if (currentPath.startsWith('/learn/what-is-gaussian-splatting')) {
-    title ='What Is Gaussian Splatting? A Plain Guide | RCAAS';
-    metaDesc = "Gaussian splatting creates photorealistic 3D scenes you can explore in a browser. How it works, what it's good at, its limits, and how it compares to other 3D methods.";
-  } else if (currentPath.startsWith('/learn/3d-virtual-tour-vs-360-tour-vs-video')) {
-    title ='3D Virtual Tour vs 360° Tour vs Video: Which to Choose | RCAAS';
-    metaDesc = 'An honest comparison of 3D virtual tours, 360° photo tours and video: how each works, what each is best at, and when to combine them.';
-  } else if (currentPath.startsWith('/learn')) {
-    title = 'Guides to 3D Tours, VR & Digital Twins | RCAAS';
-    metaDesc = 'RCAAS learning resources on 3D virtual tours, Gaussian splatting and planning a 3D experience. Guides are reviewed before publication; contact our team for help.';
   } else if (currentPath.startsWith('/about')) {
     title = 'About RCAAS Technology: Engineers & Game Developers';
     metaDesc = 'RCAAS Technology is a Kathmandu-based reality capture and immersive experience company. Meet the engineers and game developers behind our work.';
@@ -153,9 +140,7 @@ export function pageMeta(currentPath: string) {
   if (notFound) title = 'Page Not Found | RCAAS Technology';
 
 
-  // Robots: draft guides render for review but stay out of search; thank-you and 404 are never indexed.
-  const isDraftGuide =
-    pathOnly.startsWith('/learn/') && pathOnly !== '/learn/' && !isGuidePublished(pathOnly);
+  // Robots: drafts render for review but stay out of search; thank-you and 404 are never indexed.
   const isDraftLegal =
     (pathOnly.startsWith('/privacy') && PRIVACY_DRAFT) || (pathOnly.startsWith('/terms') && TERMS_DRAFT);
   const blogRoute = resolveBlogRoute(pathOnly);
@@ -164,7 +149,7 @@ export function pageMeta(currentPath: string) {
   const caseStudyRoute = resolveCaseStudy(pathOnly);
   const isDraftCaseStudy = isCaseStudy(caseStudyRoute) && !isCaseStudyPublished(caseStudyRoute);
   const isDraftIndustry = Boolean(findIndustryContent(pathOnly)?.draft);
-  const robots = isDraftGuide || isDraftLegal || isDraftBlog || isDraftCaseStudy || isDraftIndustry
+  const robots = isDraftLegal || isDraftBlog || isDraftCaseStudy || isDraftIndustry
     ? 'noindex, nofollow'
     : pathOnly.startsWith('/thank-you')
       ? 'noindex, follow'

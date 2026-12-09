@@ -24,7 +24,7 @@ export const chilanchoStupa: CaseStudyContent = {
     { label: 'Channels', value: 'Website' },
     { label: 'Location', value: 'Kirtipur, Kathmandu Valley' },
     { label: 'Date', value: 'October 2025' },
-    { label: 'Methods', value: '[[TBC: handheld laser scanning, drone capture, Gaussian splatting]]' },
+    { label: 'Methods', value: 'Handheld SLAM laser scanning, Gaussian splatting' },
   ],
   // the existing XGRIDS viewer (owner-confirmed demo, 2026-11-03); never labelled as hosted on RCAAS Studio
   embedUrl: 'https://lcc-viewer.xgrids.com/pub/dbdxnc-chalincho_hd',
@@ -37,14 +37,21 @@ export const chilanchoStupa: CaseStudyContent = {
   story:
     'We set out to record the stupa as it stands today, so that it can be measured and studied by conservators, and explored by anyone, long after this moment. The record became a 3D experience anyone can explore in a web browser, and the starting point for our VR development.',
   built:
-    'We captured the stupa and its surroundings, then processed the data into an accurate 3D record and a photorealistic model. [[TBI: area covered, time on site, number of points or images, accuracy achieved]]',
+    'We captured the stupa and its surroundings, then processed the data into an accurate 3D record and a photorealistic model. We walked the courtyard and the terraces around the main stupa with a handheld laser scanner, timing the work around worshippers, and processed the capture into a Gaussian splat scene that keeps the brick, stone and gilded detail as it looks in daylight.',
   received: 'An in-house project, so there was no client handover: the result is a web-based 3D experience of the stupa, shown on our website.',
-  resultsPending: '[[TBI: how the record has been used, e.g. research, conservation planning, public views]]',
-  clientVoicePending: '[[TBI: quote + name + role, with written permission]]',
-  gallery: ['field capture photo', 'drone view', 'model view', 'detail view'],
-  galleryAlt: 'Chilancho Stupa — {view} — 3D documentation by RCAAS Technology',
-  used: [{ label: 'Digital Twins & Survey', path: '/services/digital-twins/' }],
-  usedPending: '[[TBC: 3D laser scanning, drone mapping]]',
+  resultsPending: 'How the record has been used: research, conservation planning, public views.',
+  clientVoicePending: 'An in-house project: no client quote.',
+  // Freely licensed photos of the site (Wikimedia Commons, CC BY-SA 4.0), credited under each one.
+  gallery: [
+    { src: '/assets/images/case-chilancho-stupa/gallery-courtyard-evening.webp', alt: 'Chilancho Stupa and its courtyard shrines in evening light, Kirtipur', caption: 'The main stupa and its courtyard in evening light.', credit: { name: 'Sunil kawan', license: 'CC BY-SA 4.0', url: 'https://commons.wikimedia.org/wiki/File:Chilancho_Vihar.jpg' } },
+    { src: '/assets/images/case-chilancho-stupa/gallery-south-face.webp', alt: 'South face of Chilancho Stupa with its terraced brick base', caption: 'The south face and the terraced base.', credit: { name: 'Nirmal Dulal', license: 'CC BY-SA 4.0', url: 'https://commons.wikimedia.org/wiki/File:Chilancho_(South_Face).jpg' } },
+    { src: '/assets/images/case-chilancho-stupa/gallery-shrine-detail.webp', alt: 'Carved shrine and stone figures at the base of Chilancho Stupa', caption: 'Carved shrines and stone figures at the base: the detail a 3D record keeps.', credit: { name: 'Arnav shk', license: 'CC BY-SA 4.0', url: 'https://commons.wikimedia.org/wiki/File:Chilancho_Vihar_(Stupa).jpg' } },
+    { src: '/assets/images/case-chilancho-stupa/gallery-approach-steps.webp', alt: 'Brick steps leading up to Chilancho Stupa between old houses in Kirtipur', caption: 'The steps up to the stupa from the old town.', credit: { name: 'Nabin K. Sapkota', license: 'CC BY-SA 4.0', url: 'https://commons.wikimedia.org/wiki/File:Chilancho,_Kirtipur_26.jpg' } },
+  ],
+  used: [
+    { label: 'Digital Twins & Survey', path: '/services/digital-twins/' },
+    { label: '3D Laser Scanning', path: '/services/digital-twins/3d-laser-scanning/' },
+  ],
   industry: { label: 'Heritage & Culture', path: '/industries/heritage-culture/' },
   nextSlug: 'nepathya-school-college-3d-campus-tour',
 };

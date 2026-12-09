@@ -3,7 +3,6 @@ import {
   Building2,
   Clapperboard,
   Compass,
-  Factory,
   Film,
   Gamepad2,
   GraduationCap,
@@ -11,7 +10,6 @@ import {
   Hotel,
   House,
   Landmark,
-  ShieldCheck,
   View,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -21,11 +19,8 @@ export const INDUSTRY_ICONS: Record<string, LucideIcon> = {
   'hospitality-tourism': Hotel,
   education: GraduationCap,
   'real-estate-architecture': House,
-  factories: Factory,
   'heritage-culture': Landmark,
   'government-municipalities': Building2,
-  'non-life-insurance': ShieldCheck,
-  gaming: Gamepad2,
   filmmaking: Clapperboard,
   'nonprofit-international-development': HandHeart,
   'banking-financial-institutions': Banknote,

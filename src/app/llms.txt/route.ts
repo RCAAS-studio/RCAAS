@@ -23,12 +23,12 @@ RCAAS (Reality Capture as a Service) turns real places into 3D tours, VR, AR and
 - Home: ${SITE_URL}/
 - Services: ${SITE_URL}/services${T}
 - Work: ${SITE_URL}/work${T}
-- Learn: ${SITE_URL}/learn${T}
+- Blog: ${SITE_URL}/blog${T}
 - FAQ: ${SITE_URL}/faq${T}
 - Contact: ${SITE_URL}/contact${T}
 
 ## Who it is for
-Hotels, schools and colleges, real estate developers, heritage and cultural sites, government and municipal bodies, game studios, filmmakers, and nonprofit and development organisations.
+Hotels, schools and colleges, real estate developers, heritage and cultural sites, government and municipal bodies, banks and lenders, filmmakers, and nonprofit and development organisations.
 
 ## What we do
 We capture real places and turn them into explorable 3D experiences, survey data and stories, so people can see them from wherever they are.

@@ -285,8 +285,8 @@ const EXPLAINERS: {
     body: 'Traditional 3D models are built from surfaces and often look flat or artificial. Gaussian splatting builds a scene from millions of tiny, soft points of colour and light, so the result looks like a photograph you can walk around in. We pair it with laser measurements, so it is not only beautiful but true to size.',
     image: IMG['how-we-work/gaussian-splatting'],
     imageAlt: 'Photorealistic 3D scene of Chilancho Stupa',
-    linkLabel: 'What is Gaussian splatting?',
-    linkPath: '/learn/what-is-gaussian-splatting/',
+    linkLabel: 'Gaussian splatting in 2026',
+    linkPath: '/blog/gaussian-splatting-in-2026-what-changed-for-3d-tours/' as RoutePath,
   },
   {
     title: 'SLAM laser scanning',

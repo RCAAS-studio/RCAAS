@@ -222,8 +222,8 @@ export const GameWorldsPage: React.FC<GameWorldsPageProps> = ({ onNavigate }) =>
         <section className="mb-20 sm:mb-24">
           <motion.a
             {...fadeUp}
-            href="/industries/gaming/"
-            onClick={goToLink('/industries/gaming/')}
+            href="/contact/?type=game-assets"
+            onClick={goToLink('/contact/?type=game-assets' as RoutePath)}
             className="group flex flex-col sm:flex-row sm:items-center justify-between gap-5 rounded-2xl border border-line bg-surface p-7 sm:p-9 hover:border-line-strong transition-colors"
           >
             <div>
@@ -232,11 +232,11 @@ export const GameWorldsPage: React.FC<GameWorldsPageProps> = ({ onNavigate }) =>
                 Real places. Ready to play.
               </h2>
               <p className="mt-2 text-sm sm:text-base text-muted max-w-2xl">
-                See how game studios, simulation teams and virtual production use captured places.
+                Tell us the place or object you need, the engine and the level of detail, and we'll scope the capture.
               </p>
             </div>
             <span className="inline-flex items-center gap-2 text-sm font-semibold text-accent shrink-0">
-              Gaming <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+              Talk to us <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
             </span>
           </motion.a>
         </section>

@@ -47,7 +47,7 @@ interface AboutPageProps {
 const AT_A_GLANCE: { label: string; value: React.ReactNode }[] = [
   { label: 'Planned legal name', value: `${SITE_METADATA.legalName}${SITE_METADATA.registrationPending ? ' (registration pending)' : ''}` },
   { label: 'Founded', value: SITE_METADATA.foundingYear ?? <Placeholder>[[TBI: year]]</Placeholder> },
-  { label: 'Based in', value: 'Kathmandu, Nepal' },
+  { label: 'Based in', value: 'Chakupat, Lalitpur, Nepal' },
   {
     label: 'Team',
     value: (
@@ -59,7 +59,7 @@ const AT_A_GLANCE: { label: string; value: React.ReactNode }[] = [
   { label: 'What we create', value: 'Immersive experiences · Visual storytelling · Digital twins and survey · Game worlds and assets' },
   {
     label: 'Who we work with',
-    value: 'Hotels and tourism · Schools and colleges · Real estate and architecture · Factories · Heritage and culture · Government and municipalities · Non-life insurance · Gaming · Filmmaking · Nonprofit and international development · Banks and financial institutions',
+    value: 'Hotels and tourism · Schools and colleges · Real estate and architecture · Heritage and culture · Government and municipalities · Filmmaking · Nonprofit and international development · Banks and financial institutions',
   },
   {
     label: 'Where we work',

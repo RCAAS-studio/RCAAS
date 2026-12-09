@@ -20,6 +20,7 @@ const TITLE_MAX = 80;
 const DEFAULT_ACCENT = '#b08d57';
 const LOGO_MAX = 2 * 1024 * 1024;
 type Source = 'lcc2' | 'model' | 'video360';
+const STEPS = ['Project', 'First space', 'Brand', 'Review'] as const;
 
 /** "Bar_Restro" (a folder), "Bar_Restro.zip", "…/Bar_Restro.lcc2" or "Lobby.fbx" -> "Bar Restro". */
 function nameFromUpload(files: StagedFile[]): string {
@@ -33,9 +34,10 @@ function nameFromUpload(files: StagedFile[]): string {
 const isVideo = (f: StagedFile) => isVideo360File(f.relPath);
 
 /**
- * New project, in one step: name the client, drop their Lixel Studio export,
- * and the project opens with that space already loaded — never an empty
- * viewer. The export goes through exactly the studio uploader's path
+ * New project, one step at a time (2026-12-09): the project's name and kind,
+ * its first space (optional; the upload runs on while the later steps are
+ * filled in), its brand (optional), then a review with Create. With a first
+ * space the project opens with it loaded — never an empty viewer. The export goes through exactly the studio uploader's path
  * (chunked, resumable, validated server-side, §7.1) as the space's high
  * variant; medium/low can be added inside the project later.
  *
@@ -46,6 +48,8 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState('');
   const [spaceName, setSpaceName] = useState('');
   const [kind, setKind] = useState<PlaceKind>('other');
+  const [step, setStep] = useState(0);
+  const [reached, setReached] = useState(0);
   const starter = templateFor(kind);
   const [source, setSource] = useState<Source>('lcc2');
   const [status, setStatus] = useState<'idle' | 'uploading' | 'done' | 'error'>('idle');
@@ -217,6 +221,34 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   };
 
   const pct = progress?.bytesTotal ? Math.round((progress.bytesSent / progress.bytesTotal) * 100) : 0;
+  const uploadLine = stage ? `Converting: ${stage}…` : progress?.phase === 'processing' ? 'Uploaded. Checking it on the server…' : `Uploading… ${pct}%`;
+
+  // One step at a time: what the project is, its first space, its brand, then a check before it is made.
+  const stepOk = [!!title.trim(), !(status === 'done' && !spaceName.trim()), true, true];
+  const go = (to: number) => {
+    if (createdId || to === step) return;
+    if (to > step) {
+      if (!stepOk.slice(0, to).every(Boolean)) return;
+      if (step <= 2 && to > 2) { const problem = infoProblem(info); if (problem) { setStep(2); setCreateError(problem); return; } }
+    }
+    setCreateError('');
+    setStep(to);
+    setReached((r) => Math.max(r, to));
+  };
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  useEffect(() => { if (moved.current) headingRef.current?.focus(); moved.current = true; }, [step]);
+  const nextLabel = step === 1 && status !== 'done' && !uploading ? 'Skip: add spaces later' : 'Next';
+  const spaceKind = result?.format === 'video360' ? '360 video' : result?.format && result.format !== 'lcc2' ? '3D model' : 'Lixel Studio export';
+
+  const brandPreview = (
+    <div className="np-brand-preview" style={{ '--acc': accent, '--acc-ink': inkOn(accent), '--face': fontFamily(font) } as React.CSSProperties}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file */}
+      {logoUrl ? <img src={logoUrl} alt="" /> : <span className="np-brand-mark">{(brand || title || 'B').trim()[0]}</span>}
+      <span className="np-brand-name">{brand || title || 'Your brand'}</span>
+      <span className="np-brand-pill">Start virtual tour</span>
+    </div>
+  );
 
   return (
     <div className="np-scrim">
@@ -224,55 +256,84 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         <header className="np-head">
           <div>
             <h2 id="np-title">New project</h2>
-            <p>Name the client, drop their capture, and the project opens with it loaded.</p>
+            <p>Four short steps. Only the name is needed; everything else can be changed later.</p>
           </div>
           <button className="np-x" onClick={close} aria-label="Close">✕</button>
         </header>
 
-        <div className="np-body">
-          {/* ---------------- input data ---------------- */}
-          <section className="np-main">
-            <h3>Input data</h3>
-            <div className="np-sources" role="radiogroup" aria-label="What are you uploading?">
-              <button
-                role="radio" aria-checked={source === 'lcc2'} className={`np-source ${source === 'lcc2' ? 'on' : ''}`}
-                onClick={() => setSource('lcc2')}
-              >
-                <span className="np-source-ic" aria-hidden>
-                  <svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z" /><path d="m3 13 9 5 9-5" /></svg>
-                </span>
-                <span className="np-source-txt">
-                  <b>Lixel Studio export</b>
-                  <span>LCC2 folder or .zip</span>
-                </span>
+        <ol className="np-steps" aria-label="Steps">
+          {STEPS.map((label, i) => (
+            <li key={label} className={i === step ? 'is-on' : i <= reached ? 'is-done' : ''}>
+              <button type="button" onClick={() => go(i)} disabled={!!createdId || i > reached} aria-current={i === step ? 'step' : undefined}>
+                <b aria-hidden>{i < step ? '✓' : i + 1}</b>{label}
               </button>
-              <button
-                role="radio" aria-checked={source === 'model'} className={`np-source ${source === 'model' ? 'on' : ''}`}
-                onClick={() => setSource('model')}
-              >
-                <span className="np-source-ic" aria-hidden>
-                  <svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z" /><path d="m3 7 9 5 9-5M12 12v10" /></svg>
-                </span>
-                <span className="np-source-txt">
-                  <b>3D model</b>
-                  <span>FBX · OBJ · PLY · GLB</span>
-                </span>
-              </button>
-              <button
-                role="radio" aria-checked={source === 'video360'} className={`np-source ${source === 'video360' ? 'on' : ''}`}
-                onClick={() => setSource('video360')}
-              >
-                <span className="np-source-ic" aria-hidden>
-                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></svg>
-                </span>
-                <span className="np-source-txt">
-                  <b>360 camera video</b>
-                  <span>MP4 · MOV · WebM, 360°</span>
-                </span>
-              </button>
-            </div>
+            </li>
+          ))}
+        </ol>
 
-            {(
+        <div className="np-body">
+          {step === 0 && (
+            <section className="np-main np-step">
+              <h3 ref={headingRef} tabIndex={-1}>The project</h3>
+              <label className="np-field">
+                <span>Project name <b aria-hidden>*</b></span>
+                <input
+                  value={title} maxLength={TITLE_MAX} autoFocus placeholder="Basera Boutique Hotel"
+                  onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') go(1); }}
+                />
+                <small>The client or place, as you will look for it. {title.length}/{TITLE_MAX}</small>
+              </label>
+              <div className="np-field">
+                <span>Kind of place</span>
+                <PlaceKindPicker value={kind} onChange={setKind} />
+                <StarterSummary kind={kind} />
+              </div>
+            </section>
+          )}
+
+          {step === 1 && (
+            <section className="np-main">
+              <h3 ref={headingRef} tabIndex={-1}>The first space</h3>
+              <div className="np-sources" role="radiogroup" aria-label="What are you uploading?">
+                <button
+                  role="radio" aria-checked={source === 'lcc2'} className={`np-source ${source === 'lcc2' ? 'on' : ''}`}
+                  onClick={() => setSource('lcc2')} disabled={uploading}
+                >
+                  <span className="np-source-ic" aria-hidden>
+                    <svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z" /><path d="m3 13 9 5 9-5" /></svg>
+                  </span>
+                  <span className="np-source-txt">
+                    <b>Lixel Studio export</b>
+                    <span>LCC2 folder or .zip</span>
+                  </span>
+                </button>
+                <button
+                  role="radio" aria-checked={source === 'model'} className={`np-source ${source === 'model' ? 'on' : ''}`}
+                  onClick={() => setSource('model')} disabled={uploading}
+                >
+                  <span className="np-source-ic" aria-hidden>
+                    <svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z" /><path d="m3 7 9 5 9-5M12 12v10" /></svg>
+                  </span>
+                  <span className="np-source-txt">
+                    <b>3D model</b>
+                    <span>FBX · OBJ · PLY · GLB</span>
+                  </span>
+                </button>
+                <button
+                  role="radio" aria-checked={source === 'video360'} className={`np-source ${source === 'video360' ? 'on' : ''}`}
+                  onClick={() => setSource('video360')} disabled={uploading}
+                >
+                  <span className="np-source-ic" aria-hidden>
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></svg>
+                  </span>
+                  <span className="np-source-txt">
+                    <b>360 camera video</b>
+                    <span>MP4 · MOV · WebM, 360°</span>
+                  </span>
+                </button>
+              </div>
+
               <div
                 className={`np-drop ${dragOver ? 'is-over' : ''} ${status === 'done' ? 'is-done' : ''}`}
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -319,10 +380,11 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                 )}
                 {uploading && (
                   <div className="np-progress">
-                    <p className="np-drop-title" aria-live="polite">{stage ? `Converting: ${stage}…` : progress?.phase === 'processing' ? 'Uploaded. Checking it on the server…' : `Uploading… ${pct}%`}</p>
+                    <p className="np-drop-title" aria-live="polite">{uploadLine}</p>
                     <div className="np-bar"><div style={{ width: `${pct}%` }} /></div>
                     <p className="np-drop-sub">
-                      {formatBytes(progress?.bytesSent ?? 0)} of {formatBytes(progress?.bytesTotal ?? 0)}. A dropped connection resumes where it stopped. After a reload, pick the same files again to continue.
+                      {formatBytes(progress?.bytesSent ?? 0)} of {formatBytes(progress?.bytesTotal ?? 0)}. You can go on to the next step while it uploads.
+                      A dropped connection resumes where it stopped; after a reload, pick the same files again to continue.
                     </p>
                   </div>
                 )}
@@ -352,117 +414,128 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                   </>
                 )}
               </div>
-            )}
 
-            {source === 'model' && <UpAxisSelect value={up} onChange={setUp} />}
+              {source === 'model' && <UpAxisSelect value={up} onChange={setUp} />}
 
-            <div className="np-chips" aria-hidden>
-              {['LCC2', 'ZIP', 'FBX', 'OBJ', 'PLY', 'GLB'].map((c) => <span key={c} className="np-chip">{c}</span>)}
-              {['MP4', 'MOV', 'WEBM'].map((c) => <span key={c} className="np-chip">{c}</span>)}
-              <span className="np-chip is-off" title="Export raw INSV from Insta360 Studio as a 360 MP4 first">INSV</span>
-            </div>
-
-            <input
-              ref={folderRef} type="file" multiple hidden onChange={pick}
-              // @ts-expect-error -- webkitdirectory has no React prop type, but the DOM attribute works
-              webkitdirectory=""
-            />
-            <input ref={zipRef} type="file" accept={PICK_ACCEPT} multiple hidden onChange={pick} />
-            <input ref={videoRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm,.insv" hidden onChange={pick} />
-          </section>
-
-          {/* ---------------- settings ---------------- */}
-          <aside className="np-side">
-            <h3>Project</h3>
-            <label className="np-field">
-              <span>Project name <b aria-hidden>*</b></span>
-              <input
-                value={title} maxLength={TITLE_MAX} autoFocus placeholder="Basera Boutique Hotel"
-                onChange={(e) => setTitle(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && canCreate) create(); }}
-              />
-              <small>{title.length}/{TITLE_MAX}</small>
-            </label>
-            <div className="np-field">
-              <span>Kind of place</span>
-              <PlaceKindPicker value={kind} onChange={setKind} />
-              <StarterSummary kind={kind} />
-            </div>
-            <label className="np-field">
-              <span>First space</span>
-              <input value={spaceName} maxLength={TITLE_MAX} placeholder={starter.firstSpace} onChange={(e) => setSpaceName(e.target.value)} />
-              <small>Named from the export; change it if you like.</small>
-            </label>
-
-            <h3>Brand</h3>
-            <div className="np-brand-preview" style={{ '--acc': accent, '--acc-ink': inkOn(accent), '--face': fontFamily(font) } as React.CSSProperties}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file */}
-              {logoUrl ? <img src={logoUrl} alt="" /> : <span className="np-brand-mark">{(brand || title || 'B').trim()[0]}</span>}
-              <span className="np-brand-name">{brand || title || 'Your brand'}</span>
-              <span className="np-brand-pill">Start virtual tour</span>
-            </div>
-            <div className="np-brand-row">
-              <button type="button" className="np-link-btn" onClick={() => logoRef.current?.click()}>{logo ? 'Change logo…' : 'Upload logo…'}</button>
-              {logo && <button type="button" className="np-link-btn" onClick={() => { setLogo(null); setLogoUrl(''); setLogoColours([]); setLogoNote(''); }}>Remove</button>}
-            </div>
-            <input ref={logoRef} type="file" hidden accept="image/png,image/jpeg,image/webp"
-              onChange={(e) => { pickLogo(e.target.files?.[0]); e.target.value = ''; }} />
-            <label className="np-field">
-              <span>Brand name</span>
-              <input value={brand} maxLength={80} placeholder={title || 'Shown on tours and the website'} onChange={(e) => setBrand(e.target.value)} />
-            </label>
-            <div className="np-brand-row">
-              <label className="np-field np-field-colour">
-                <span>Brand colour</span>
-                <span className="np-colour">
-                  <input type="color" value={accent} onChange={(e) => chooseColour(e.target.value)} aria-label="Brand colour" />
-                  <code>{accent}</code>
-                </span>
+              <label className="np-field np-space-name">
+                <span>Name of this space{status === 'done' && <b aria-hidden> *</b>}</span>
+                <input value={spaceName} maxLength={TITLE_MAX} placeholder={starter.firstSpace} onChange={(e) => setSpaceName(e.target.value)} />
+                <small>Named from the upload; change it if you like. No scan yet? Skip this step and add spaces from the project’s home.</small>
               </label>
+            </section>
+          )}
+
+          {step === 2 && (
+            <section className="np-main np-step">
+              <h3 ref={headingRef} tabIndex={-1}>The brand <small className="np-optional">optional</small></h3>
+              <p className="np-note">How the tour and website look to visitors. Branding on the project changes it later.</p>
+              {brandPreview}
+              <div className="np-brand-row">
+                <button type="button" className="np-link-btn" onClick={() => logoRef.current?.click()}>{logo ? 'Change logo…' : 'Upload logo…'}</button>
+                {logo && <button type="button" className="np-link-btn" onClick={() => { setLogo(null); setLogoUrl(''); setLogoColours([]); setLogoNote(''); }}>Remove</button>}
+              </div>
               <label className="np-field">
-                <span>Heading font</span>
-                <select className="np-select" value={font} onChange={(e) => setFont(e.target.value as BrandFont)}>
-                  {fontChoices().map((f) => <option key={f} value={f} style={{ fontFamily: BRAND_FONTS[f][1] }}>{BRAND_FONTS[f][0]}</option>)}
-                </select>
+                <span>Brand name</span>
+                <input value={brand} maxLength={80} placeholder={title || 'Shown on tours and the website'} onChange={(e) => setBrand(e.target.value)} />
               </label>
-            </div>
-            {logoColours.length > 0 && (
-              <div className="np-swatches" role="group" aria-label="Colours in your logo">
-                <small>From your logo</small>
-                {logoColours.map((c) => (
-                  <button key={c} type="button" className={`np-swatch${c === accent ? ' is-on' : ''}`} style={{ background: c }}
-                    aria-label={`Use ${c}`} aria-pressed={c === accent} title={c} onClick={() => chooseColour(c)} />
-                ))}
+              <div className="np-brand-row">
+                <label className="np-field np-field-colour">
+                  <span>Brand colour</span>
+                  <span className="np-colour">
+                    <input type="color" value={accent} onChange={(e) => chooseColour(e.target.value)} aria-label="Brand colour" />
+                    <code>{accent}</code>
+                  </span>
+                </label>
+                <label className="np-field">
+                  <span>Heading font</span>
+                  <select className="np-select" value={font} onChange={(e) => setFont(e.target.value as BrandFont)}>
+                    {fontChoices().map((f) => <option key={f} value={f} style={{ fontFamily: BRAND_FONTS[f][1] }}>{BRAND_FONTS[f][0]}</option>)}
+                  </select>
+                </label>
               </div>
-            )}
-            {logoNote && <small className="np-note">{logoNote}</small>}
-            <div className="np-more">
-              <button
-                type="button" className="np-more-toggle"
-                aria-expanded={brandInfoOpen} aria-controls="np-brand-info"
-                onClick={() => setBrandInfoOpen((open) => !open)}
-              >
-                <span className="np-more-arrow" aria-hidden="true">▸</span>
-                <span>Brand information <small>optional</small></span>
-              </button>
-              <div id="np-brand-info" hidden={!brandInfoOpen}>
-                <p className="np-note">Shown on the project’s website: how guests reach you, and a word about you.</p>
-                <BrandInfoFields value={info} onChange={setInfo} />
+              {logoColours.length > 0 && (
+                <div className="np-swatches" role="group" aria-label="Colours in your logo">
+                  <small>From your logo</small>
+                  {logoColours.map((c) => (
+                    <button key={c} type="button" className={`np-swatch${c === accent ? ' is-on' : ''}`} style={{ background: c }}
+                      aria-label={`Use ${c}`} aria-pressed={c === accent} title={c} onClick={() => chooseColour(c)} />
+                  ))}
+                </div>
+              )}
+              {logoNote && <small className="np-note">{logoNote}</small>}
+              <div className="np-more">
+                <button
+                  type="button" className="np-more-toggle"
+                  aria-expanded={brandInfoOpen} aria-controls="np-brand-info"
+                  onClick={() => setBrandInfoOpen((open) => !open)}
+                >
+                  <span className="np-more-arrow" aria-hidden="true">▸</span>
+                  <span>Brand information <small>optional</small></span>
+                </button>
+                <div id="np-brand-info" hidden={!brandInfoOpen}>
+                  <p className="np-note">Shown on the project’s website: how guests reach you, and a word about you.</p>
+                  <BrandInfoFields value={info} onChange={setInfo} />
+                </div>
               </div>
-            </div>
+            </section>
+          )}
 
-            {createError && <p className="np-err">{createError}</p>}
-
-            <button className="np-create" disabled={!canCreate} onClick={create}>
-              {creating ? (storing ? 'Storing the scan…' : 'Creating…') : firstSpaceWaits ? 'Try the first space again' : createdId ? 'Open the project' : status === 'done' ? 'Create project' : 'Create empty project'}
-            </button>
-            <p className="np-note">
-              {uploading ? 'Waiting for the upload to finish.'
-                : status === 'done' ? 'Opens straight into the editor with this space loaded.'
-                  : 'You can also create it now and upload spaces inside it later.'}
-            </p>
-          </aside>
+          {step === 3 && (
+            <section className="np-main np-step">
+              <h3 ref={headingRef} tabIndex={-1}>Check and create</h3>
+              <dl className="np-review">
+                <div>
+                  <dt>Project</dt>
+                  <dd><b>{title.trim()}</b> · {starter.label}</dd>
+                  {!createdId && <button type="button" className="np-link-btn" onClick={() => go(0)}>Change</button>}
+                </div>
+                <div>
+                  <dt>First space</dt>
+                  <dd>
+                    {uploading ? uploadLine
+                      : status === 'done' && result ? <><b>{spaceName.trim() || starter.firstSpace}</b> · {spaceKind}{result.bytes ? ` · ${formatBytes(result.bytes)}` : ''}</>
+                        : 'None yet. Add spaces from the project’s home.'}
+                  </dd>
+                  {!createdId && <button type="button" className="np-link-btn" onClick={() => go(1)}>Change</button>}
+                </div>
+                <div>
+                  <dt>Brand</dt>
+                  <dd>{brandPreview}</dd>
+                  {!createdId && <button type="button" className="np-link-btn" onClick={() => go(2)}>Change</button>}
+                </div>
+              </dl>
+              {createError && <p className="np-err" role="alert">{createError}</p>}
+              <p className="np-note">
+                {uploading ? 'Create waits for the upload to finish.'
+                  : status === 'done' ? 'Opens straight into the editor with this space loaded.'
+                    : 'Opens the project’s home, where you add spaces.'}
+              </p>
+            </section>
+          )}
         </div>
+
+        <footer className="np-foot">
+          {step > 0 && !createdId && <button type="button" className="np-back" onClick={() => go(step - 1)}>Back</button>}
+          <p className="np-note" aria-live="polite">
+            {step !== 3 && createError ? <span className="np-err">{createError}</span>
+              : step !== 1 && uploading ? `First space: ${uploadLine}` : `Step ${step + 1} of ${STEPS.length}`}
+          </p>
+          {step < 3
+            ? <button type="button" className="np-create" disabled={!stepOk[step]} onClick={() => go(step + 1)}>{nextLabel}</button>
+            : <button type="button" className="np-create" disabled={!canCreate} onClick={create}>
+              {creating ? (storing ? 'Storing the scan…' : 'Creating…') : firstSpaceWaits ? 'Try the first space again' : createdId ? 'Open the project' : status === 'done' ? 'Create project' : 'Create empty project'}
+            </button>}
+        </footer>
+
+        <input
+          ref={folderRef} type="file" multiple hidden onChange={pick}
+          // @ts-expect-error -- webkitdirectory has no React prop type, but the DOM attribute works
+          webkitdirectory=""
+        />
+        <input ref={zipRef} type="file" accept={PICK_ACCEPT} multiple hidden onChange={pick} />
+        <input ref={videoRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm,.insv" hidden onChange={pick} />
+        <input ref={logoRef} type="file" hidden accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => { pickLogo(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
     </div>
   );

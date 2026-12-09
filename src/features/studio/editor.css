@@ -1070,7 +1070,7 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
   animation: ed2in 0.15s linear both;
 }
 .np {
-  width: min(1120px, 100%); max-height: calc(100vh - 48px); overflow-y: auto;
+  width: min(860px, 100%); max-height: calc(100vh - 48px); overflow-y: auto;
   border-radius: 18px; background: var(--ed-panel); border: 1px solid var(--ed-line);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5); color: var(--ed-text);
 }
@@ -1082,9 +1082,55 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
   color: var(--ed-text-dim); background: var(--ed-raise); border: 1px solid var(--ed-line);
 }
 .np-x:hover { color: var(--ed-text); border-color: var(--ed-line-lit); }
-.np-body { display: grid; grid-template-columns: 1fr 320px; gap: 18px; padding: 18px 28px 28px; }
+.np-body { padding: 18px 28px 18px; }
+/* one step at a time (2026-12-09): a numbered rail, the step, then Back / Next or Create */
+.np-steps { list-style: none; display: flex; gap: 8px; margin: 0; padding: 16px 28px 0; }
+.np-steps li { flex: 1; min-width: 0; }
+.np-steps button {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 0 0; cursor: pointer; text-align: left;
+  color: var(--ed-text-dim); background: none; border: 0; border-top: 3px solid var(--ed-line); font: 600 12.5px var(--sans);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.np-steps button:disabled { cursor: default; }
+.np-steps .is-done button { color: var(--ed-text); border-top-color: color-mix(in srgb, var(--ed-signal) 50%, var(--ed-line)); }
+.np-steps .is-on button { color: var(--ed-text); border-top-color: var(--ed-signal); }
+.np-steps button b {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center;
+  font: 650 11.5px var(--sans); background: var(--ed-raise); border: 1px solid var(--ed-line);
+}
+.np-steps .is-on button b { color: var(--ed-signal-ink); background: var(--ed-signal); border-color: var(--ed-signal); }
+.np-step { display: flex; flex-direction: column; gap: 14px; }
+.np h3:focus { outline: none; }
+.np-step h3 { margin: 0; }
+.np-optional { font: 500 11.5px var(--sans); color: var(--ed-text-dim); margin-left: 6px; }
+.np-space-name { margin-top: 16px; }
+.np-review { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.np-review > div {
+  display: grid; grid-template-columns: 110px 1fr auto; gap: 12px; align-items: center;
+  padding: 12px 14px; border-radius: 12px; background: var(--ed-panel); border: 1px solid var(--ed-line);
+}
+.np-review dt { font: 600 12.5px var(--sans); color: var(--ed-text-dim); }
+.np-review dd { margin: 0; min-width: 0; font: 500 13.5px/1.5 var(--sans); }
+.np-review dd b { font-weight: 650; }
+.np-foot { display: flex; align-items: center; gap: 12px; padding: 0 28px 24px; }
+.np-foot .np-note { flex: 1; min-width: 0; }
+.np-foot .np-create { margin: 0; padding: 12px 24px; }
+.np-back {
+  padding: 12px 18px; border-radius: 12px; cursor: pointer; font: 600 14px var(--sans);
+  color: var(--ed-text); background: var(--ed-raise); border: 1px solid var(--ed-line);
+}
+.np-back:hover { border-color: var(--ed-line-lit); }
+@media (max-width: 560px) {
+  .np-steps button { font-size: 0; gap: 0; justify-content: center; }
+  .np-steps button b { font-size: 11.5px; }
+  .np-review > div { grid-template-columns: 1fr auto; }
+  .np-review dd { grid-column: 1 / -1; grid-row: 2; }
+  .np-foot { flex-wrap: wrap; }
+  .np-foot .np-note { flex-basis: 100%; order: -1; }
+  .np-foot .np-create { flex: 1; }
+}
 .np h3 { margin: 0 0 12px; font: 650 15px var(--sans); }
-.np-main, .np-side { padding: 20px; border-radius: 14px; background: var(--ed-well); border: 1px solid var(--ed-line); }
+.np-main { padding: 20px; border-radius: 14px; background: var(--ed-well); border: 1px solid var(--ed-line); }
 
 /* --------------------------- Share / Team dialogs -------------------------- */
 /* Same scrim/head/close chrome as .np (New project), but single-column and
@@ -1166,14 +1212,7 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 .np-bar { width: 100%; height: 6px; border-radius: 999px; overflow: hidden; background: var(--ed-raise); }
 .np-bar > div { height: 100%; background: var(--ed-signal); transition: width 0.2s; }
 .np-err { margin: 0; color: var(--ed-danger); font-size: 13.5px; line-height: 1.5; }
-.np-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 14px; }
-.np-chip {
-  padding: 4px 10px; border-radius: 999px; font: 600 11.5px var(--mono, monospace);
-  color: var(--ed-text); background: var(--ed-panel); border: 1px solid var(--ed-line-lit);
-}
-.np-chip.is-off { color: var(--ed-text-dim); border-color: var(--ed-line); opacity: 0.6; }
 
-.np-side { display: flex; flex-direction: column; gap: 14px; align-self: start; }
 .np-field { display: flex; flex-direction: column; gap: 6px; font: 600 12.5px var(--sans); }
 .np-field b { color: var(--ed-danger); }
 .np-field input {
@@ -1189,8 +1228,7 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 .np-create:disabled { cursor: default; color: var(--ed-text-dim); background: var(--ed-raise); border-color: var(--ed-line); }
 .np-note { margin: 0; color: var(--ed-text-dim); font-size: 12.5px; line-height: 1.5; }
 
-@media (max-width: 860px) {
-  .np-body { grid-template-columns: 1fr; }
+@media (max-width: 720px) {
   .np-sources { grid-template-columns: 1fr; }
 }
 
@@ -1255,7 +1293,6 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 .pl-card-unclaimed .pl-card-title { color: var(--ed-text-dim); }
 
 /* ------------------------- New project: its brand (NewProjectDialog) ------------------------- */
-.np-side h3 { margin: 10px 0 0; }
 .np-brand-preview {
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 18px;
   border-radius: 12px; color: #fff; background: radial-gradient(120% 90% at 80% 10%, #2a2723, #0d0b09);
@@ -1294,7 +1331,6 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 .np-more-arrow { display: inline-block; flex: none; pointer-events: none; }
 .np-more-toggle[aria-expanded='true'] .np-more-arrow { transform: rotate(90deg); }
 .brand-info { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
-@media (max-width: 860px) { .np-body { grid-template-columns: 1fr; } }
 .pl-card-unclaimed .pl-card-txt { flex: 1; min-width: 0; }
 .pl-card-unclaimed .pl-card-meta { white-space: normal; }
 .pl-card-unclaimed > .pl-btn { flex: none; position: relative; z-index: 1; }

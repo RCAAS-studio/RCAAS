@@ -3,11 +3,12 @@ import type { BlogBlock, BlogCategory, BlogPost } from './types';
 import { introducingRcaas } from './introducing-rcaas-technology';
 import { behindTheCaptureChilancho } from './behind-the-capture-chilancho-stupa';
 import { photosArentEnough } from './why-photos-arent-enough-to-choose-a-school';
+import { gaussianSplatting2026 } from './gaussian-splatting-in-2026-what-changed-for-3d-tours';
 
 export type { BlogBlock, BlogCategory, BlogLink, BlogPost } from './types';
 
 // Add new posts here (one file per post).
-const ALL_POSTS: BlogPost[] = [introducingRcaas, behindTheCaptureChilancho, photosArentEnough];
+const ALL_POSTS: BlogPost[] = [introducingRcaas, behindTheCaptureChilancho, photosArentEnough, gaussianSplatting2026];
 
 export const BLOG_PAGE_SIZE = 12;
 

@@ -9,7 +9,12 @@ type Props = { params: Promise<{ slug?: string[] }> };
 // The pages they replace, and where their words now live.
 const MOVED: Record<string, string> = {
   '/how-it-works': '/how-we-work',
-  '/gaussian-splatting': '/learn/what-is-gaussian-splatting'
+  '/gaussian-splatting': '/blog/gaussian-splatting-in-2026-what-changed-for-3d-tours/',
+  // the Learn hub was removed on 2026-12-09; its guides were never published
+  '/learn': '/blog/',
+  '/learn/what-is-gaussian-splatting': '/blog/gaussian-splatting-in-2026-what-changed-for-3d-tours/',
+  '/learn/3d-virtual-tour-vs-360-tour-vs-video': '/faq/',
+  '/learn/planning-a-3d-experience-cost-and-timeline': '/faq/'
 };
 
 // Keeping the two existing aliases also keeps a company-styled 404 boundary.

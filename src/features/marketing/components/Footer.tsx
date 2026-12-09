@@ -4,7 +4,6 @@ import { RoutePath } from '../types';
 import { SITE_METADATA } from '../data/siteData';
 import { BLOG_LAUNCHED } from '../content/blog';
 import { withBase } from '../../../lib/basePath';
-import { studioHref } from '../../../lib/hosts';
 import { emailProblem } from '../../../lib/contactRules';
 import { sendLead } from '../lib/leads';
 import { srcSetFor } from '../data/images';
@@ -32,11 +31,8 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     ['Hotels & Tourism', '/industries/hospitality-tourism/'],
     ['Education & Campuses', '/industries/education/'],
     ['Real Estate & Architecture', '/industries/real-estate-architecture/'],
-    ['Factories', '/industries/factories/'],
     ['Heritage & Culture', '/industries/heritage-culture/'],
     ['Government & Municipalities', '/industries/government-municipalities/'],
-    ['Non-life Insurance', '/industries/non-life-insurance/'],
-    ['Gaming', '/industries/gaming/'],
     ['Filmmaking', '/industries/filmmaking/'],
     ['Nonprofit & Development', '/industries/nonprofit-international-development/'],
     ['Banks & Financial Institutions', '/industries/banking-financial-institutions/']
@@ -47,7 +43,6 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     ['Case Studies & Projects', '/work/'],
     ['Live 3D Tours', '/gallery/'],
     ['Cloud 3D Platform', '/platform/'],
-    ['Guides & Articles', '/learn/'],
     ...(BLOG_LAUNCHED ? [['Blog', '/blog/'] as FooterLink] : []),
     ['FAQ', '/faq/'],
     ['Contact & Enquiry', '/contact/']
@@ -167,9 +162,6 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenRegister }) =>
                       </a>
                     </li>
                   ))}
-                  {col.title === 'Company' && (
-                    <li><a href={studioHref('/login')}>Sign in <ArrowUpRight size={13} aria-hidden="true" /></a></li>
-                  )}
                 </ul>
               </nav>
             ))}

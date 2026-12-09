@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   Briefcase,
   CalendarDays,
-  Camera,
   Eye,
   Flag,
   Layers,
@@ -27,6 +26,7 @@ import { SplatEmbed } from '../components/SplatEmbed';
 import { fadeUp, linkHandler, pageShellClass, primaryButtonClass, secondaryButtonClass } from '../components/GuideParts';
 import { buttonClass, eyebrowClass } from '../components/ui';
 import { srcSetFor } from '../data/images';
+import { withBase } from '../../../lib/basePath';
 
 interface CaseStudyPageProps {
   study: CaseStudyContent;
@@ -177,11 +177,9 @@ export const CaseStudyPage: React.FC<CaseStudyPageProps> = ({ study, onNavigate 
               </div>
               {study.embedUrl ? (
                 <a href={study.embedUrl} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'md')}>
-                  Open in the XGRIDS viewer <ArrowUpRight className="ml-2 w-4 h-4" aria-hidden="true" />
+                  {study.embedUrl.includes('xgrids.com') ? 'Open in the XGRIDS viewer' : 'Open the live 3D tour'} <ArrowUpRight className="ml-2 w-4 h-4" aria-hidden="true" />
                 </a>
-              ) : (
-                <Placeholder>[[TBI: URL]]</Placeholder>
-              )}
+              ) : null}
             </div>
             <SplatEmbed initialDemo={study.embedDemo} />
           </section>
@@ -252,21 +250,29 @@ export const CaseStudyPage: React.FC<CaseStudyPageProps> = ({ study, onNavigate 
             </div>
           )}
 
-          {/* GALLERY */}
-          <section className="mb-20 sm:mb-24">
-            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-ink font-display mb-6">Gallery</h2>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {study.gallery.map((view) => (
-                <figure key={view} className="rounded-2xl border-2 border-dashed border-line bg-surface aspect-4/3 flex flex-col items-center justify-center gap-2 p-4 text-center">
-                  <Camera className="w-6 h-6 text-zinc-300" aria-hidden="true" />
-                  <figcaption>
-                    <Placeholder>[[TBI: {view}]]</Placeholder>
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-            {study.galleryAlt && <p className="mt-3 text-[11px] font-mono text-zinc-500">Alt pattern: {study.galleryAlt}</p>}
-          </section>
+          {/* GALLERY: hidden until there are photos */}
+          {study.gallery.length > 0 && (
+            <section className="mb-20 sm:mb-24">
+              <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-ink font-display mb-6">Gallery</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {study.gallery.map((photo) => (
+                  <figure key={photo.src}>
+                    <div className="rounded-2xl overflow-hidden border border-line bg-surface-sunken aspect-3/2">
+                      <img loading="lazy" decoding="async" src={withBase(photo.src)} srcSet={srcSetFor(withBase(photo.src))} sizes="(min-width: 640px) 50vw, 100vw" alt={photo.alt} className="w-full h-full object-cover" />
+                    </div>
+                    <figcaption className="mt-2 text-xs text-zinc-600 leading-relaxed">
+                      {photo.caption}
+                      {photo.credit && (
+                        <span className="block font-mono text-[11px] text-zinc-500">
+                          Photo: <a href={photo.credit.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-accent">{photo.credit.name}</a>, {photo.credit.license}, via Wikimedia Commons
+                        </span>
+                      )}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* WHAT WE USED */}
           <section className="mb-20 sm:mb-24">

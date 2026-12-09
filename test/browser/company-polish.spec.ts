@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { INDUSTRIES } from '../../src/features/marketing/data/siteData';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', route => route.request().method() === 'GET'
@@ -47,7 +48,7 @@ test('industry filmstrip preserves discovery and fits the viewport', async ({ pa
   await page.goto('./');
   const section = page.locator('#industries');
   await section.scrollIntoViewIfNeeded();
-  await expect(section.locator('[data-industry-link]')).toHaveCount(11);
+  await expect(section.locator('[data-industry-link]')).toHaveCount(INDUSTRIES.length);
   await expect(section.getByRole('combobox', { name: 'Choose an industry' })).toHaveValue('0');
   await section.getByRole('button', { name: 'Next industry', exact: true }).click();
   await expect(section.getByRole('combobox', { name: 'Choose an industry' })).toHaveValue('1');

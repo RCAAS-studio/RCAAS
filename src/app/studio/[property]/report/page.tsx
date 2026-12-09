@@ -3,6 +3,7 @@
 import { use, useEffect, useState } from 'react';
 import { API_BASE_URL, apiUrl, getProjectReport, type ProjectReport } from '../../../../lib/api';
 import { useStudioSession } from '../../../../features/auth/useStudioSession';
+import { signOut } from '../../../../features/studio/StudioAccount';
 import './report.css';
 
 const thisMonth = () => new Date().toISOString().slice(0, 7); // the server counts in UTC months too
@@ -115,6 +116,7 @@ export default function ReportPage({ params }: { params: Promise<{ property: str
         <a href={`/studio/${encodeURIComponent(id)}`}>← Project</a>
         <label>Month <input type="month" value={month} max={thisMonth()} onChange={(e) => setMonth(e.target.value)} /></label>
         <button onClick={() => window.print()}>Save as PDF</button>
+        <button type="button" className="rp-out" onClick={signOut}>Log out</button>
       </div>
 
       <article className="rp-page">

@@ -65,21 +65,12 @@ test('the publication CLI fails closed for empty output and unapproved indexable
   }
 });
 
-test('unapproved guides stay noindex and outside the Learn discovery graph', () => {
-  const held = ['/learn/what-is-gaussian-splatting/', '/learn/3d-virtual-tour-vs-360-tour-vs-video/', '/learn/planning-a-3d-experience-cost-and-timeline/'];
-  const hub = buildMarketingGraph('/learn/')['@graph'].find(node => node['@type'] === 'CollectionPage');
-  for (const route of held) {
-    assert.match(pageMeta(route).robots, /noindex/, route);
-    assert.ok(!hub.mainEntity.itemListElement.some(item => item.url.endsWith(route)), route);
-  }
-  assert.doesNotMatch(JSON.stringify(hub), /written from our own projects/i);
-});
-
-test('Industry discovery schema and descriptions do not advertise draft sectors as approved', () => {
+test('removed industries and the Learn hub stay out of discovery', () => {
   const hub = buildMarketingGraph('/industries/')['@graph'].find(node => node['@type'] === 'CollectionPage');
-  assert.doesNotMatch(pageMeta('/industries/').description, /bank|insur|factor/i);
-  assert.doesNotMatch(JSON.stringify(hub), /banking-financial-institutions|non-life-insurance|\/factories\//);
+  assert.doesNotMatch(pageMeta('/industries/').description, /insur|factor|gaming/i);
+  assert.doesNotMatch(JSON.stringify(hub), /non-life-insurance|\/factories\/|\/industries\/gaming\//);
   assert.ok(hub.mainEntity.itemListElement.length >= 5);
+  assert.ok(!ROUTES.some(route => route.startsWith('/learn')));
 });
 
 test('unconfirmed corporate social profiles are not asserted as verified identities', () => {

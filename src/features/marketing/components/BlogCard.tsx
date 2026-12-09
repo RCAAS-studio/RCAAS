@@ -17,7 +17,7 @@ export const PostMeta: React.FC<{ post: BlogPost; showAuthor?: boolean }> = ({ p
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono text-zinc-500">
       {showAuthor && (
         <>
-          <span>{author?.name ?? <Placeholder>[[TBI: author]]</Placeholder>}</span>
+          <span>{author?.name ?? 'The RCAAS team'}</span>
           <span className="text-zinc-300" aria-hidden="true">·</span>
         </>
       )}

@@ -4,7 +4,7 @@ import type { IndustryContent } from './types';
 
 // Approved. No approved source copy exists for this industry. It is built only from RCAAS's confirmed
 // Visual Storytelling work (guided tours, cinematic fly-through films, social content, exhibition content)
-// and Game Worlds & Assets (real places as real-time scenes). Everything else is [[TBC]]/[[TBI]].
+// and Game Worlds & Assets (real places as real-time scenes). FAQ answers filled 2026-12-09 from the confirmed services.
 // See docs/copy/industries-filmmaking.md.
 export const filmmaking: IndustryContent = {
   slug: 'filmmaking',
@@ -84,10 +84,10 @@ export const filmmaking: IndustryContent = {
         answer:
           "Yes, with permission from the people who care for or own the place. We follow each site's rules and capture without touching or disturbing it.",
       },
-      { question: 'Do you shoot live-action footage?', answer: '[[TBC: whether RCAAS films live action or works only from 3D capture]]' },
-      { question: 'What do we receive?', answer: '[[TBC: films, renders, 3D files and formats]]' },
-      { question: 'Who owns the footage and the capture?', answer: '[[TBI: ownership and licensing terms]]' },
-      { question: 'How long does a film take?', answer: '[[TBI: typical time by scope]]' },
+      { question: 'Do you shoot live-action footage?', answer: 'Our films are made from the 3D capture: camera moves through the real place that no crew or drone could fly. We work alongside your own crew when a project needs live action too.' },
+      { question: 'What do we receive?', answer: 'Finished films and stills from the captured place, in the lengths and formats you need for screen, web and social. Where a project calls for it, the 3D scene itself for previsualisation or a real-time backdrop, as agreed in the proposal.' },
+      { question: 'Who owns the footage and the capture?', answer: 'You receive the right to use the finished films and stills for the purposes agreed in the proposal. Ownership of the raw capture and 3D files is set out in the agreement for each project, and the place owner’s permission always comes first.' },
+      { question: 'How long does a film take?', answer: 'It depends on the size of the place, the number of shots and the edit. We give you a schedule with the proposal, after we have seen the location and the brief.' },
     ],
   },
   cta: {

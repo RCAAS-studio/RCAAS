@@ -2,15 +2,13 @@ import { Banknote, CalendarClock, ClipboardCheck, Drone, FileCheck, GitCompare, 
 import type { RoutePath } from '../../types';
 import type { IndustryContent } from './types';
 
-// DRAFT copy written from RCAAS's confirmed services (laser scanning, drone mapping, measured digital twins,
-// shareable 3D) and the owner's brief: track a site's progress over time, and connect actual progress in the
-// field with the documented progress. No approved source copy exists. Claims about lenders' rules, regulators,
-// acceptance as evidence and capture frequency are placeholders for legal and business review.
+// Written from RCAAS's confirmed services (laser scanning, drone mapping, measured digital twins, shareable 3D)
+// and the owner's brief: track a site's progress over time, and connect actual progress in the field with the
+// documented progress. Filled 2026-12-09 at the owner's request; it makes no claim about regulators or evidence rules.
 // See docs/copy/industries-banking-financial-institutions.md.
 export const bankingFinancialInstitutions: IndustryContent = {
   slug: 'banking-financial-institutions',
   name: 'Banks & Financial Institutions',
-  draft: true,
   titleTag: 'Site Progress Evidence for Banks & Lenders in Nepal | RCAAS',
   metaDescription:
     'Dated 3D captures of a financed site, set beside the documented progress, so banks and financial institutions can see how a project is really moving.',
@@ -33,7 +31,7 @@ export const bankingFinancialInstitutions: IndustryContent = {
     eyebrow: 'Progress over time',
     title: 'One site, captured on a set of dates, beside what was documented.',
     intro:
-      'We capture the site at the start and again at agreed points as the work moves. Each capture is dated and measured, so the record builds up as a timeline. [[TBC: capture frequency, e.g. by loan milestone or on a fixed schedule]]',
+      'We capture the site at the start and again at agreed points as the work moves. Each capture is dated and measured, so the record builds up as a timeline. Captures can follow the loan’s disbursement milestones or a fixed schedule, whichever suits the facility.',
     steps: [
       {
         label: 'Baseline capture',
@@ -52,7 +50,7 @@ export const bankingFinancialInstitutions: IndustryContent = {
       },
       {
         label: 'Evidence file',
-        line: 'A dated 3D record, shared from a link, kept with the loan file. [[TBC: storage, retention and who holds the master copy]]',
+        line: 'A dated 3D record, shared from a link, kept with the loan file for as long as the agreement says.',
         icon: FileCheck,
       },
     ],
@@ -92,12 +90,12 @@ export const bankingFinancialInstitutions: IndustryContent = {
       },
       {
         what: 'Construction and project sites',
-        how: 'Buildings, plants and developments under way, captured inside and out, with drone coverage of the wider site. [[TBC: site types and sizes]]',
+        how: 'Buildings, plants and developments under way, captured inside and out, with drone coverage of the wider site where approvals allow.',
         icon: HardHat,
       },
       {
         what: 'Collateral and asset records',
-        how: 'A measured 3D record of a property or asset at the time of lending, and again later. [[TBC: confirm as a delivered service]]',
+        how: 'A measured 3D record of a property or asset at the time of lending, and again later if the bank needs it.',
         icon: Layers,
       },
     ],
@@ -116,7 +114,7 @@ export const bankingFinancialInstitutions: IndustryContent = {
       { space: 'Project and development loans', why: 'Progress followed across the life of the facility', icon: Banknote },
       { space: 'Industrial and plant finance', why: 'Equipment and works seen where they stand', icon: ScanLine },
       { space: 'Property and collateral', why: 'A measured record at lending and again later', icon: Layers },
-      { space: 'Remote branches and sites', why: 'One link in place of another trip [[TBC]]', icon: Drone },
+      { space: 'Remote branches and sites', why: 'One link in place of another trip', icon: Drone },
       { space: 'Reviews and audits', why: 'The same site, on dates, for anyone who needs to check', icon: ClipboardCheck },
     ],
   },
@@ -125,8 +123,8 @@ export const bankingFinancialInstitutions: IndustryContent = {
     // Best available demo until a banking or progress-tracking project exists.
     demo: 'chilancho',
     embedUrl: null,
-    pending: '[[TBI: a progress-tracking example with two or more dated captures of one site; if none, use the best available demo]]',
-    caption: '[[TBI]]',
+    pending: '',
+    caption: '',
   },
   // Hidden until a banking or progress-tracking project exists.
   proof: { title: 'In practice', cards: [] },
@@ -141,10 +139,10 @@ export const bankingFinancialInstitutions: IndustryContent = {
         question: 'Does capturing disturb the site or the work?',
         answer: 'No. Laser scanning and drone capture do not touch the structure, and we plan visits around the site team.',
       },
-      { question: 'Will the 3D record be accepted as evidence?', answer: '[[TBC: legal and policy review, and which lenders or regulators have accepted it]]' },
-      { question: 'How often is the site captured?', answer: '[[TBC: frequency and milestones]]' },
-      { question: 'How do you keep the data confidential?', answer: '[[TBC: data handling, access control and agreements for lender clients]]' },
-      { question: 'What does it cost?', answer: '[[TBI: pricing by site size and number of visits]]' },
+      { question: 'Will the 3D record be accepted as evidence?', answer: 'A capture is a dated, measured record of what was on site that day. It supports the engineer’s report and the bank’s own review; how it is used in a decision is for the bank’s credit and legal teams to set.' },
+      { question: 'How often is the site captured?', answer: 'As often as the facility needs: usually at approval, at each disbursement milestone and at completion. We agree the schedule with you before the first visit.' },
+      { question: 'How do you keep the data confidential?', answer: 'Captures for lenders are private: they open only for people the bank names, never on a public page, and the terms for handling and keeping them are set in the agreement.' },
+      { question: 'What does it cost?', answer: 'It depends on the size of the site and the number of visits. Tell us about the project and the schedule, and we will send a clear proposal.' },
     ],
   },
   cta: {

@@ -112,14 +112,14 @@ test('finalize answers before the copy to storage ends; processing → ready; un
   const id = await stage(f);
   f.cloud.close();
   const firstPut = f.cloud.nextPut();
-  const started = await f.server.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie);
+  const started = await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, {}, f.cookie);
   assert.equal(started.status, 202);
   assert.deepEqual(started.json, { assetId: id, status: 'processing' });
   await firstPut; // the copy has begun and is held open: the answer above came before it ended
   assert.equal((await status(f, id)).json.status, 'processing');
   assert.equal((await f.server.read(id, 'a.bin', f.cookie)).status, 404, 'not readable while it is still being stored');
   // asked again meanwhile: the same job, answered at once (not queued behind the copy)
-  assert.deepEqual((await f.server.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie)).json, { assetId: id, status: 'processing' });
+  assert.deepEqual((await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, {}, f.cookie)).json, { assetId: id, status: 'processing' });
   assert.equal((await f.server.request('POST', `/api/assets/${id}/files`, { relPath: 'a.bin' }, f.cookie)).status, 409, 'resume checks are refused, not left waiting');
 
   f.cloud.open();
@@ -131,7 +131,7 @@ test('finalize answers before the copy to storage ends; processing → ready; un
   assert.equal((await f.server.read(id, 'a.bin', f.cookie)).text, chunk.toString());
 
   const putsBefore = [...f.cloud.puts.values()].reduce((a, b) => a + b, 0);
-  const again = await f.server.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie);
+  const again = await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, {}, f.cookie);
   assert.equal(again.status, 200);
   assert.deepEqual(again.json, done, 'finalize after it finished gives the same answer');
   assert.equal([...f.cloud.puts.values()].reduce((a, b) => a + b, 0), putsBefore, 'and stores nothing again');
@@ -143,7 +143,7 @@ test('a failed copy reports its error; finishing again retries from staging with
   const f = await setup(t);
   const id = await stage(f);
   f.cloud.outage = true;
-  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie)).status, 202);
+  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, {}, f.cookie)).status, 202);
   const failed = await settled(f, id);
   assert.equal(failed.status, 'failed');
   assert.equal(failed.code, 502);
@@ -153,7 +153,7 @@ test('a failed copy reports its error; finishing again retries from staging with
   assert.equal((await recordOf(f.data, id)).status, 'staging', 'never marked ready');
 
   f.cloud.outage = false;
-  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie)).status, 202);
+  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, {}, f.cookie)).status, 202);
   assert.equal((await settled(f, id)).status, 'ready');
   assert.equal(f.cloud.keysOf(id).length, 4, 'the same four objects, no extras');
   assert.equal((await f.server.read(id, 'c.bin', f.cookie)).text, chunk.toString());
@@ -164,7 +164,7 @@ test('a restart mid-copy fails safely (not ready, says why) and finishing again 
   const id = await stage(f);
   f.cloud.close();
   const firstPut = f.cloud.nextPut();
-  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie)).status, 202);
+  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, {}, f.cookie)).status, 202);
   await firstPut;
   await f.server.stop(); // the process dies mid-copy
   f.cloud.open();
@@ -179,7 +179,7 @@ test('a restart mid-copy fails safely (not ready, says why) and finishing again 
   assert.equal((await recordOf(f.data, id)).status, 'staging');
   assert.equal((await fresh.read(id, 'a.bin', f.cookie)).status, 404, 'a half-copied asset is never readable');
 
-  assert.equal((await fresh.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie)).status, 202);
+  assert.equal((await fresh.request('POST', `/api/assets/${id}/finalize?async=1`, {}, f.cookie)).status, 202);
   assert.equal((await settled(g, id)).status, 'ready');
   assert.equal(f.cloud.keysOf(id).length, 4);
   assert.equal((await fresh.read(id, 'b.bin', f.cookie)).text, chunk.toString());
@@ -188,14 +188,14 @@ test('a restart mid-copy fails safely (not ready, says why) and finishing again 
 test('New project: the first scan is checked before the project exists, then stored under its prefix', async (t) => {
   const f = await setup(t);
   const id = await stage(f); // no project yet
-  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize`, { hold: true }, f.cookie)).status, 202);
+  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, { hold: true }, f.cookie)).status, 202);
   const checked = await settled(f, id);
   assert.equal(checked.status, 'validated');
   assert.equal(checked.result.splatCount, 1234, 'the dialog shows what it found before Create');
   assert.deepEqual(f.cloud.keysOf(id), [], 'nothing stored yet');
   assert.equal((await f.server.read(id, 'a.bin', f.cookie)).status, 404);
   // checking again is the same answer, no new job
-  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize`, { hold: true }, f.cookie)).json.status, 'validated');
+  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, { hold: true }, f.cookie)).json.status, 'validated');
 
   // project creation fails: the upload stays checked and unfiled
   assert.equal((await f.server.request('POST', '/api/properties', { title: 'Annapurna Lodge & Spa' }, f.cookie)).status, 201);
@@ -205,7 +205,7 @@ test('New project: the first scan is checked before the project exists, then sto
 
   const made = await f.server.request('POST', '/api/properties', { title: 'Hotel Yak & Yeti' }, f.cookie);
   assert.equal(made.json.storagePrefix, 'hotel-yak-yeti');
-  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize`, { property: made.json.id }, f.cookie)).status, 202);
+  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, { property: made.json.id }, f.cookie)).status, 202);
   const stored = await settled(f, id);
   assert.equal(stored.status, 'ready');
   assert.equal(stored.result.splatCount, 1234);
@@ -215,7 +215,7 @@ test('New project: the first scan is checked before the project exists, then sto
 
   // a retried association is the same answer, stores nothing more, and never changes the prefix
   const puts = f.cloud.puts.size;
-  const retried = await f.server.request('POST', `/api/assets/${id}/finalize`, { property: made.json.id }, f.cookie);
+  const retried = await f.server.request('POST', `/api/assets/${id}/finalize?async=1`, { property: made.json.id }, f.cookie);
   assert.equal(retried.status, 200);
   assert.equal(retried.json.status, 'ready');
   assert.equal(f.cloud.puts.size, puts);
@@ -224,14 +224,14 @@ test('New project: the first scan is checked before the project exists, then sto
 
   // a second checked upload: once filed (and storing) under one project, another can't take it
   const other = await stage(f);
-  assert.equal((await f.server.request('POST', `/api/assets/${other}/finalize`, { hold: true }, f.cookie)).status, 202);
+  assert.equal((await f.server.request('POST', `/api/assets/${other}/finalize?async=1`, { hold: true }, f.cookie)).status, 202);
   await settled(f, other);
   f.cloud.close();
   const firstPut = f.cloud.nextPut();
-  assert.equal((await f.server.request('POST', `/api/assets/${other}/finalize`, { property: made.json.id }, f.cookie)).status, 202);
+  assert.equal((await f.server.request('POST', `/api/assets/${other}/finalize?async=1`, { property: made.json.id }, f.cookie)).status, 202);
   await firstPut;
   const lodge = projects.find((p) => p.title === 'Annapurna Lodge & Spa').id;
-  assert.equal((await f.server.request('POST', `/api/assets/${other}/finalize`, { property: lodge }, f.cookie)).status, 409);
+  assert.equal((await f.server.request('POST', `/api/assets/${other}/finalize?async=1`, { property: lodge }, f.cookie)).status, 409);
   f.cloud.open();
   assert.equal((await settled(f, other)).status, 'ready');
   assert.ok(f.cloud.keysOf(other).every((k) => k.startsWith('hotel-yak-yeti/assets/')));
@@ -240,16 +240,16 @@ test('New project: the first scan is checked before the project exists, then sto
   // an upload already stored (or begun) in the legacy folder is never moved to a project
   const loose = await stage(f);
   f.cloud.outage = true;
-  await f.server.request('POST', `/api/assets/${loose}/finalize`, {}, f.cookie);
+  await f.server.request('POST', `/api/assets/${loose}/finalize?async=1`, {}, f.cookie);
   assert.equal((await settled(f, loose)).status, 'failed');
   f.cloud.outage = false;
-  assert.equal((await f.server.request('POST', `/api/assets/${loose}/finalize`, { property: made.json.id }, f.cookie)).status, 409);
+  assert.equal((await f.server.request('POST', `/api/assets/${loose}/finalize?async=1`, { property: made.json.id }, f.cookie)).status, 409);
   assert.equal((await recordOf(f.data, loose)).storagePrefix, undefined);
   // and nobody files into a project they can't see
   const held = await stage(f);
-  await f.server.request('POST', `/api/assets/${held}/finalize`, { hold: true }, f.cookie);
+  await f.server.request('POST', `/api/assets/${held}/finalize?async=1`, { hold: true }, f.cookie);
   await settled(f, held);
-  assert.equal((await f.server.request('POST', `/api/assets/${held}/finalize`, { property: 'no-such-project' }, f.cookie)).status, 404);
+  assert.equal((await f.server.request('POST', `/api/assets/${held}/finalize?async=1`, { property: 'no-such-project' }, f.cookie)).status, 404);
 });
 
 test('legacy assets (assets/<id>/ in the bucket, no project) stay readable', async (t) => {
@@ -263,4 +263,18 @@ test('legacy assets (assets/<id>/ in the bucket, no project) stay readable', asy
   assert.equal(read.text, 'legacy bytes');
   assert.equal((await f.server.read(id, 'missing.lcc2', f.cookie)).status, 404);
   assert.equal((await status(f, id)).json.status, 'ready');
+});
+
+test('a studio page from before background finalize (no ?async=1) gets the finished result, then saves its space', async (t) => {
+  const f = await setup(t);
+  const id = await stage(f);
+  const fin = await f.server.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie);
+  assert.equal(fin.status, 200, JSON.stringify(fin.json));
+  assert.equal(fin.json.status, undefined, 'the result itself, not a job view');
+  assert.equal(fin.json.bytes, chunk.length * 3 + scan[0][1].length, 'bytes, so no "NaN GB"');
+  assert.equal(fin.json.meta, 'scan.lcc2');
+  const doc = { id: 'old-page-lobby', title: 'Lobby', splat: { format: 'lcc2', variants: { high: { assetId: id, meta: fin.json.meta, bytes: fin.json.bytes } } }, viewpoints: [], hotspots: [] };
+  const saved = await f.server.request('PUT', '/api/scenes/old-page-lobby', doc, f.cookie);
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.equal((await f.server.request('POST', `/api/assets/${id}/finalize`, {}, f.cookie)).json.meta, 'scan.lcc2', 'asked again: the same result');
 });

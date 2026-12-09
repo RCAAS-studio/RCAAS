@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { INDUSTRIES } from '../../src/features/marketing/data/siteData';
+const LAST = String(INDUSTRIES.length - 1);
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', route => route.request().method() === 'GET'
     ? route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }) : route.abort());
 });
 
-test('all eleven industries retain approved content, images and original routes', async ({ page, baseURL }) => {
+test('every industry retains approved content, images and original routes', async ({ page, baseURL }) => {
   await page.goto('./');
   const section = page.locator('#industries');
   const picker = section.getByRole('combobox', { name: 'Choose an industry' });
@@ -37,12 +38,12 @@ test('arrows and keyboard navigation wrap in both directions', async ({ page }) 
   const section = page.locator('#industries');
   const picker = section.locator('#industry-picker');
   await section.getByRole('button', { name: 'Previous industry', exact: true }).click();
-  await expect(picker).toHaveValue('10');
+  await expect(picker).toHaveValue(LAST);
   await section.getByRole('button', { name: 'Next industry', exact: true }).click();
   await expect(picker).toHaveValue('0');
   const carousel = section.getByRole('region', { name: 'Industry photographs' });
   await carousel.focus();
-  for (const [key, value] of [['End', '10'], ['ArrowRight', '0'], ['ArrowLeft', '10'], ['Home', '0']]) {
+  for (const [key, value] of [['End', LAST], ['ArrowRight', '0'], ['ArrowLeft', LAST], ['Home', '0']]) {
     await page.keyboard.press(key);
     await expect(picker).toHaveValue(value);
     await expect(carousel).toBeFocused();
@@ -84,7 +85,7 @@ test('continuous movement loops, pauses, resumes and stops for reduced motion', 
   await page.locator('#industry-filmstrip').scrollIntoViewIfNeeded();
   await page.mouse.move(0, 0);
   const picker = page.locator('#industry-picker');
-  await picker.selectOption('10');
+  await picker.selectOption(LAST);
   await page.getByRole('button', { name: 'Play automatic industry slides' }).click();
   await page.mouse.move(0, 0);
   const position = async () => (await page.locator('[data-industry-slide="banking-financial-institutions"]').boundingBox())!.x;

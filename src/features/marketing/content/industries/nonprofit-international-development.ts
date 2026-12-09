@@ -4,8 +4,8 @@ import type { IndustryContent } from './types';
 
 // No approved source copy exists for this industry. It is written only from RCAAS's confirmed services
 // (3D tours, VR, films and storytelling, laser scanning, drone mapping, measured digital twins) and the
-// approved "attract funding and engage the public" goal from docs/copy/services.md. Everything else is
-// [[TBC]]/[[TBI]]. See docs/copy/industries-nonprofit-international-development.md.
+// approved "attract funding and engage the public" goal from docs/copy/services.md. FAQ answers filled
+// 2026-12-09. See docs/copy/industries-nonprofit-international-development.md.
 export const nonprofitInternationalDevelopment: IndustryContent = {
   slug: 'nonprofit-international-development',
   name: 'Nonprofit & International Development',
@@ -92,9 +92,9 @@ export const nonprofitInternationalDevelopment: IndustryContent = {
         answer:
           "Yes, with permission from the people who own or care for the place. We follow each site's rules and capture without touching or disturbing it.",
       },
-      { question: 'Can you capture the same site again later?', answer: '[[TBC: repeat-capture offer and how change is shown]]' },
-      { question: 'Do you offer nonprofit pricing?', answer: '[[TBC: whether a nonprofit rate exists]]' },
-      { question: 'Where can you work?', answer: '[[TBC: areas covered in Nepal and abroad, and travel arrangements]]' },
+      { question: 'Can you capture the same site again later?', answer: 'Yes. We can capture a site before work starts and again at agreed points, from the same positions, so funders and partners can see what changed between dates.' },
+      { question: 'Do you offer nonprofit pricing?', answer: 'Every project is quoted on its own scope. Tell us about the organisation and the project, and we will shape the proposal around what you need to show and the budget you have.' },
+      { question: 'Where can you work?', answer: 'We are based in Kathmandu and work across Nepal. Sites outside the Kathmandu Valley, or abroad, are planned with travel built into the proposal.' },
     ],
   },
   cta: {

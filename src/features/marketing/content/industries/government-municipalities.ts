@@ -128,7 +128,7 @@ export const governmentMunicipalities: IndustryContent = {
         question: 'How do you handle drone permissions?',
         answer: 'Approvals depend on the site and the authority involved. We build approval time into the project plan.',
       },
-      { question: 'Who owns the data?', answer: '[[TBI: ownership terms for public-sector projects]]' },
+      { question: 'Who owns the data?', answer: 'Ownership of survey datasets is set out in the agreement for each project. For public-sector work we expect the authority to hold the delivered data, and we agree how it may be used and shared before capture starts.' },
       {
         question: 'Can residents see the results?',
         answer:

@@ -632,12 +632,13 @@ function jobView(assetId, record) {
 
 /** Run one finalize in the background. `hold`: check only, store later (into a project). */
 function startJob(assetId, kind, hold) {
-  jobs.set(assetId, { hold });
+  const running = { hold };
+  jobs.set(assetId, running);
   const job = { state: 'processing', kind, hold, startedAt: new Date().toISOString() };
   const finished = (fields) => ({ job: { ...job, ...fields, finishedAt: new Date().toISOString() } });
   // outsideLocks: started inside the finalize request's lock, it must queue for its own, so it
   // holds the upload's lock for the whole copy (idle-upload removal and delete wait for it)
-  return outsideLocks(() => withWriteLock(`upload:${assetId}`, async () => {
+  return running.done = outsideLocks(() => withWriteLock(`upload:${assetId}`, async () => {
     try {
       const owner = JSON.parse(await fs.readFile(ownerFile(assetId), 'utf8'));
       const checked = await checkUpload(assetId, kind, owner);
@@ -660,6 +661,20 @@ function startJob(assetId, kind, hold) {
       if (!(await exists(path.join(STAGING_DIR, assetId)))) await fs.rm(ownerFile(assetId), { force: true });
     }
   })).catch((e) => console.error('[assets] finalize lock', assetId, e));
+}
+
+/**
+ * Answer a finalize. `?async=1` (today's studio): how it's going, then it polls GET. Without it, a
+ * studio page from before 2026-12-01 (still open, or an older front end beside this API): wait for
+ * the job and answer the result itself, as finalize used to. That page read a 202 "processing" as
+ * the result: "NaN GB", then a space saved over an upload not yet stored ("ask its project owner").
+ */
+async function reply(req, res, assetId, status = 200) {
+  if (req.query.async === '1') return res.status(status).json(status === 202 ? { assetId, status: 'processing' } : jobView(assetId, await assetRecord(assetId)));
+  await jobs.get(assetId)?.done;
+  const view = jobView(assetId, await assetRecord(assetId));
+  if (view.status === 'failed') return res.status(view.code ?? 500).json({ error: view.error });
+  res.json(view.result ?? { assetId });
 }
 
 // How an upload's finalize is going: processing, validated (held), ready (with its result) or failed.
@@ -701,7 +716,7 @@ async function finalizeBusy(req, res, next) {
     // A store asked for while it is still only being checked: its answer would be "checked", not "stored".
     if (running.hold && req.body?.hold !== true) return res.status(409).json({ error: 'This upload is still being checked. Try again in a moment.' });
     if ((await projectFolderFor(req, res, record)) === false) return;
-    res.status(202).json({ assetId: req.params.assetId, status: 'processing' });
+    await reply(req, res, req.params.assetId, 202);
   } catch (err) {
     next(err);
   }
@@ -711,7 +726,7 @@ async function finalizeBusy(req, res, next) {
 const finishedAlready = async (req, res, next) => {
   try {
     const record = await assetRecord(req.params.assetId);
-    if (record?.status === 'ready' && record.ownerId === (req.session.sub ?? null)) return res.json(jobView(req.params.assetId, record));
+    if (record?.status === 'ready' && record.ownerId === (req.session.sub ?? null)) return await reply(req, res, req.params.assetId);
     next();
   } catch (err) {
     next(err);
@@ -736,13 +751,14 @@ assetsRouter.post('/:assetId/finalize', requireEditorSession, assetGuard, finish
     const project = await projectFolderFor(req, res, record);
     if (project === false) return;
     if (project && record.storagePrefix !== project) record = await updateAssetRecord(assetId, { storagePrefix: project });
-    if (hold && record.job?.state === 'validated') return res.json(jobView(assetId, record));
+    if (hold && record.job?.state === 'validated') return await reply(req, res, assetId);
 
     await recoverExtraction(assetId, req.uploadOwner);
     await verifyUpload(path.join(STAGING_DIR, assetId), req.uploadOwner.files);
     await updateAssetRecord(assetId, { job: { state: 'processing', kind, hold, startedAt: new Date().toISOString() } });
     startJob(assetId, kind, hold); // waits for this request's lock, then runs
-    res.status(202).json({ assetId, status: 'processing' });
+    // not awaited: the job needs this request's lock, which frees when this handler returns
+    reply(req, res, assetId, 202).catch(next);
   } catch (err) {
     next(err);
   }

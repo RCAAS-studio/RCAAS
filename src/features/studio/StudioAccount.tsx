@@ -11,11 +11,18 @@ import { useEscape } from '../../hooks/useEscape';
 
 /**
  * The signed-in person's menu, on every studio page's top bar (Projects, a
- * project's home, website, reservations, the editor). Profile and Settings
+ * project's home, website, reservations, the editor; the printable report and
+ * plan sheets have a plain Log out that calls signOut). Profile and Settings
  * open a side panel; Log out ends the session and goes to /login.
  * `beforeLogout` lets a page stop it (the editor asks when edits are unsaved).
  * The shared team sign-in has no account: it still gets Log out.
  */
+/** End the session and go to sign-in; replace, so Back can't return to a signed-in page. */
+export async function signOut() {
+  await logout().catch(() => {});
+  location.replace('/login');
+}
+
 export function StudioAccount({ beforeLogout }: { beforeLogout?: () => Promise<boolean> }) {
   const [user, setUser] = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -31,10 +38,8 @@ export function StudioAccount({ beforeLogout }: { beforeLogout?: () => Promise<b
     closeMenu();
     if (beforeLogout && !(await beforeLogout())) return;
     setLeaving(true);
-    await logout().catch(() => {});
     setUser(null);
-    // replace: Back must not return to a signed-in page
-    location.replace('/login');
+    await signOut();
   };
 
   if (!user) {

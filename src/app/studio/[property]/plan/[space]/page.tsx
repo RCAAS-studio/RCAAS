@@ -5,6 +5,7 @@ import { use, useEffect, useState } from 'react';
 import { API_BASE_URL, assetUrl, getProperty, getScene } from '../../../../../lib/api';
 import { loadPlan, type FloorPlan } from '../../../../../features/tour/floorMapData';
 import { useStudioSession } from '../../../../../features/auth/useStudioSession';
+import { signOut } from '../../../../../features/studio/StudioAccount';
 import type { Property } from '../../../../../@types/scene.types';
 import '../../report/report.css';
 
@@ -55,8 +56,9 @@ export default function PlanSheetPage({ params }: { params: Promise<{ property: 
   return (
     <div className="rp" style={style}>
       <div className="rp-controls">
-        <span />
+        <a href={`/studio/${encodeURIComponent(property)}`}>← Project</a>
         <button onClick={() => window.print()}>Save as PDF</button>
+        <button type="button" className="rp-out" onClick={signOut}>Log out</button>
       </div>
 
       <article className="rp-page">

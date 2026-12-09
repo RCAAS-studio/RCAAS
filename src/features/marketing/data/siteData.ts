@@ -10,7 +10,8 @@ export const SITE_METADATA = {
   tagline: 'Turn real places into experiences that move people.',
   nameMeaning: 'Reality Capture as a Service',
   location: 'Kathmandu, Nepal',
-  address: 'Kageshwori-Manohara, Kathmandu, Nepal',
+  // the office moved to Chakupat (owner, 2026-12-09)
+  address: 'Chakupat, Lalitpur, Nepal',
   // G06: owner-confirmed decisions, 2026-11-03 (phone and WhatsApp +977 9810789487).
   // Every page reads the same NAP from here; with this false, the Contact and Thank-you pages and the
   // contactPoint schema show [[TBI]] placeholders instead.
@@ -19,7 +20,7 @@ export const SITE_METADATA = {
   officeHours: 'Sunday–Friday, 10:00 AM–5:30 PM Nepal Time; Saturday closed' as string | null,
   // read as "We aim to reply within …": an aim, not a guarantee (owner-confirmed, 2026-11-03)
   responseTime: 'one working day' as string | null,
-  mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Kageshwori-Manohara%2C%20Kathmandu%2C%20Nepal' as string | null,
+  mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Chakupat%2C%20Lalitpur%2C%20Nepal' as string | null,
   phone: '+977 981 078 9487',
   whatsapp: '+977 981 078 9487',
   whatsappUrl: 'https://wa.me/9779810789487?text=Hello%20RCAAS%2C%20I%20would%20like%20to%20discuss%20a%203D%20reality%20capture%20project.',
@@ -108,16 +109,7 @@ export const INDUSTRIES: Industry[] = [
     link: '/industries/real-estate-architecture/',
     badge: 'Real Estate & Architecture',
   },
-  {
-    id: 'factories',
-    slug: 'factories',
-    title: 'Factories',
-    goalHeadline: 'Plan, maintain and show your plant from reality.',
-    whoItsFor: 'Factories, manufacturing plants, warehouses, industrial estates',
-    summary: 'Measured records for layout and maintenance, and tours that show your facility.',
-    link: '/industries/factories/',
-    badge: 'Factories',
-  },
+
   {
     id: 'heritage-culture',
     slug: 'heritage-culture',
@@ -139,26 +131,8 @@ export const INDUSTRIES: Industry[] = [
     link: '/industries/government-municipalities/',
     badge: 'Government & Municipalities',
   },
-  {
-    id: 'non-life-insurance',
-    slug: 'non-life-insurance',
-    title: 'Non-life Insurance',
-    goalHeadline: 'See the risk. Document the loss.',
-    whoItsFor: 'Non-life insurers, reinsurers, loss adjusters, risk surveyors',
-    summary: 'Measured 3D records of insured properties for underwriting, claims and loss adjusting.',
-    link: '/industries/non-life-insurance/',
-    badge: 'Non-life Insurance',
-  },
-  {
-    id: 'gaming',
-    slug: 'gaming',
-    title: 'Gaming',
-    goalHeadline: 'Build game worlds from real places.',
-    whoItsFor: 'Game studios, developers, simulation and virtual production teams',
-    summary: 'Game-ready environments and props made from real locations, objects and heritage sites.',
-    link: '/industries/gaming/',
-    badge: 'Gaming',
-  },
+
+
   {
     id: 'filmmaking',
     slug: 'filmmaking',
@@ -290,7 +264,7 @@ const REGISTER_ITEMS: PlaceholderItem[] = [
   { id: 'G03', item: 'Tagline: "Turn real places into experiences that move people." (owner-confirmed 2026-11-03)', usedOn: 'Home H1, schema slogan', priority: 'B', status: 'Simulated in Production' },
   { id: 'G04', item: 'Domain: rcaas.tech (production apex)', usedOn: 'Config', priority: 'B', status: 'Simulated in Production' },
   { id: 'G05', item: 'Logo, favicon, brand styling (Loro Labs aesthetic)', usedOn: 'Global', priority: 'B', status: 'Simulated in Production' },
-  { id: 'G06', item: 'Contact NAP, phone, WhatsApp +977 981 078 9487 (owner-confirmed 2026-11-03), address Kageshwori-Manohara', usedOn: 'Footer, Contact, schema', priority: 'B', status: 'Simulated in Production' },
+  { id: 'G06', item: 'Contact NAP, phone, WhatsApp +977 981 078 9487 (owner-confirmed 2026-11-03), address Chakupat, Lalitpur (moved 2026-12-09)', usedOn: 'Footer, Contact, schema', priority: 'B', status: 'Simulated in Production' },
   { id: 'G07', item: 'Social URLs (LinkedIn, YouTube, X)', usedOn: 'Footer, sameAs', priority: 'H', status: 'Simulated in Production' },
   { id: 'G08', item: 'Google Business Profile + local categories', usedOn: 'Local SEO', priority: 'H', status: 'Simulated in Production' },
   { id: 'G09', item: 'Founding year: 2026; registration pending', usedOn: 'About, schema', priority: 'H', status: 'Simulated in Production' },
