@@ -22,6 +22,8 @@ export const nepathya: CaseStudyContent = {
     { label: 'Audience', value: 'Prospective students and their families' },
     { label: 'Experience delivered', value: 'Gamified, interactive 3D virtual tour of the campus' },
     { label: 'Channels', value: 'Web link' },
+    { label: 'Programmes', value: 'Including BCA and BSc CSIT, affiliated with Tribhuvan University' },
+    { label: 'Spaces captured', value: 'Gate and grounds, classrooms, computer labs and the library' },
     { label: 'Location', value: 'Tilottama, Rupandehi' },
     { label: 'Date', value: 'August 2026' },
     { label: 'Methods', value: 'Handheld SLAM laser scanning, Gaussian splatting' },
@@ -38,6 +40,8 @@ export const nepathya: CaseStudyContent = {
   built:
     'We captured the campus and built a photorealistic 3D tour that visitors walk through in a browser. The capture was planned around the school day, so classrooms and labs were scanned empty and the grounds when they were quiet.',
   received: 'A shareable 3D virtual tour of the campus for admissions and promotion: one link for the website, social media and messages to parents, and a QR code for printed material.',
+  results:
+    'Families who can’t travel to Tilottama can walk the campus from home, and the admissions team shares the tour as one link with every enquiry.',
   resultsPending: 'Tour visits, time spent and admissions enquiries since launch.',
   clientVoicePending: 'A quote from the college, with written permission.',
   gallery: [],

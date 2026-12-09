@@ -22,6 +22,7 @@ export const chilanchoStupa: CaseStudyContent = {
     { label: 'Audience', value: 'The public' },
     { label: 'Experience delivered', value: 'Web-based 3D visualisation and VR development' },
     { label: 'Channels', value: 'Website' },
+    { label: 'Captured', value: 'The main stupa, its courtyard shrines and the terraces around it' },
     { label: 'Location', value: 'Kirtipur, Kathmandu Valley' },
     { label: 'Date', value: 'October 2025' },
     { label: 'Methods', value: 'Handheld SLAM laser scanning, Gaussian splatting' },
@@ -39,6 +40,8 @@ export const chilanchoStupa: CaseStudyContent = {
   built:
     'We captured the stupa and its surroundings, then processed the data into an accurate 3D record and a photorealistic model. We walked the courtyard and the terraces around the main stupa with a handheld laser scanner, timing the work around worshippers, and processed the capture into a Gaussian splat scene that keeps the brick, stone and gilded detail as it looks in daylight.',
   received: 'An in-house project, so there was no client handover: the result is a web-based 3D experience of the stupa, shown on our website.',
+  results:
+    'Anyone can now explore the stupa in a web browser, from any angle, as it stood in October 2025. The same capture is the starting point of our VR development and a reference for anyone studying the site.',
   resultsPending: 'How the record has been used: research, conservation planning, public views.',
   clientVoicePending: 'An in-house project: no client quote.',
   // Freely licensed photos of the site (Wikimedia Commons, CC BY-SA 4.0), credited under each one.

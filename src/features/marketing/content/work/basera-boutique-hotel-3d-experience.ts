@@ -22,6 +22,7 @@ export const basera: CaseStudyContent = {
     { label: 'Audience', value: 'Prospective guests, travel planners' },
     { label: 'Experience delivered', value: 'Photorealistic, explorable 3D experience on the RCAAS platform' },
     { label: 'Channels', value: 'Hotel website, booking enquiries and social media, from one link' },
+    { label: 'Spaces captured', value: 'Lobby lounge, rooftop pool and banquet hall' },
     { label: 'Location', value: 'Babar Mahal, Kathmandu' },
     { label: 'Date', value: 'November 2026' },
     { label: 'Methods', value: 'Handheld SLAM laser scanning, Gaussian splatting' },
@@ -39,6 +40,8 @@ export const basera: CaseStudyContent = {
   built:
     "We captured the hotel's spaces and published them as a photorealistic, explorable 3D experience on our platform. Each space was walked once with a handheld laser scanner, so the lobby, the rooftop pool and the banquet hall each became a space guests can move through freely, with the hall's capacity and booking details pinned where they are seen.",
   received: "A shareable 3D experience for the hotel's website and marketing, with an embed code for its own site, a QR code for print, and booking and enquiry buttons inside the tour that reach the hotel's team.",
+  results:
+    'The lobby, the rooftop pool and the banquet hall are live as one tour on a single link, with the hall’s capacity and booking details inside it, ready for the hotel’s website, replies to booking enquiries and social posts.',
   resultsPending: 'Visits, time spent and enquiries since launch (from the platform report).',
   clientVoicePending: 'A quote from the hotel, with written permission.',
   // Views rendered from Basera's own 3D capture (2026-12-09): stand-ins until the owner adds photos.

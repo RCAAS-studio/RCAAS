@@ -22,6 +22,8 @@ export const madanAshrit: CaseStudyContent = {
     { label: 'Audience', value: 'Prospective technical students and their families' },
     { label: 'Experience delivered', value: 'Gamified, interactive 3D virtual tour of the institute' },
     { label: 'Channels', value: 'Web link' },
+    { label: 'Programmes', value: 'CTEVT diplomas in civil engineering, geomatics engineering, hotel management and agriculture' },
+    { label: 'Spaces captured', value: 'Entrance, workshops, labs, classrooms and campus grounds' },
     { label: 'Location', value: 'Kadaghari, Kathmandu' },
     { label: 'Date', value: 'June 2026' },
     { label: 'Methods', value: 'Handheld SLAM laser scanning, Gaussian splatting' },
@@ -35,8 +37,11 @@ export const madanAshrit: CaseStudyContent = {
     "Technical institutes need to show facilities such as workshops and labs, and photos don't convey their scale, equipment or atmosphere well. For students choosing a practical career, those spaces are the deciding factor.",
   story:
     'We built the tour around hands-on learning: leading visitors from the entrance into the workshops and labs where students will actually train. The tour opens at the entrance, then goes straight to the workshops and labs, with the classrooms and the campus grounds after them.',
-  built: 'We captured the institute and produced an interactive 3D tour of its spaces. Workshops were scanned with their machines and benches in place, so a visitor can see the equipment at its real size.',
+  built:
+    'We captured the institute and produced an interactive 3D tour of its spaces. Workshops were scanned with their machines and benches in place, so a visitor can see the equipment at its real size, and the surveying and engineering labs with the instruments students learn on.',
   received: 'A shareable interactive 3D tour of the institute, with a link for the website and social media and a QR code for admissions material.',
+  results:
+    'Prospective students and their families can walk the workshops and labs from one link before they visit, and the admissions team sends the same link and QR code in reply to enquiries.',
   resultsPending: 'Tour visits and admissions enquiries since launch.',
   clientVoicePending: 'A quote from the institute, with written permission.',
   gallery: [],

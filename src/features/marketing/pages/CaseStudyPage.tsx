@@ -234,21 +234,6 @@ export const CaseStudyPage: React.FC<CaseStudyPageProps> = ({ study, onNavigate 
               </figcaption>
             </figure>
           )}
-          {!published && (!study.results || !study.clientVoice) && (
-            <div className="mb-20 sm:mb-24 max-w-4xl rounded-xl border border-dashed border-zinc-300 px-5 py-4 text-xs font-mono text-zinc-500 space-y-2">
-              <p>Review note · Results and Client voice are left off the page until real:</p>
-              {!study.results && (
-                <p>
-                  Results: <Placeholder>{study.resultsPending}</Placeholder>
-                </p>
-              )}
-              {!study.clientVoice && (
-                <p>
-                  Client voice: <Placeholder>{study.clientVoicePending}</Placeholder>
-                </p>
-              )}
-            </div>
-          )}
 
           {/* GALLERY: hidden until there are photos */}
           {study.gallery.length > 0 && (
