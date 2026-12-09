@@ -58,7 +58,7 @@ export function checkConfig(web, api) {
   requireValue(api.SHARED_TEAM_LOGIN !== '1', 'Turn SHARED_TEAM_LOGIN off: give every team member an account.');
   requireValue(!web.LEGACY_REDIRECT_STATUS || web.LEGACY_REDIRECT_STATUS === '308', 'LEGACY_REDIRECT_STATUS is empty (307) or 308.');
   // Separate hosts (src/lib/hosts.ts, server/src/publicUrls.js), the same on both sides: the studio
-  // alone, studio + tours (only the studio's pages move), or all three (everything moves).
+  // alone, studio + tours (the studio's pages and the tours move; 2026-12-09), or all three (client websites too).
   const hostKeys = [['NEXT_PUBLIC_STUDIO_URL', 'STUDIO_URL'], ['NEXT_PUBLIC_TOURS_URL', 'TOURS_URL'], ['NEXT_PUBLIC_SITES_DOMAIN', 'SITES_DOMAIN']];
   const set = hostKeys.filter(([w]) => web[w]).length;
   if (set) {
@@ -76,7 +76,7 @@ export function checkConfig(web, api) {
         `NEXT_PUBLIC_SITES_DOMAIN must be a bare domain under the site, e.g. sites.${main || 'rcaas.tech'}.`);
       requireValue(web.API_INTERNAL_URL === 'http://127.0.0.1:4000', 'With separate hosts, set API_INTERNAL_URL=http://127.0.0.1:4000 in web.env.');
       warnings.push(`Separate hosts: the proxy must keep the Host header, send /api/* to the API on every host, and serve *.${web.NEXT_PUBLIC_SITES_DOMAIN} with a wildcard certificate.`);
-    } else warnings.push('Studio host: the proxy must keep the Host header and send /api/* on the studio host to the API (the studio calls its own /api, so its sign-in cookie stays on that host).');
+    } else warnings.push(`Studio${web.NEXT_PUBLIC_TOURS_URL ? ' and tours hosts' : ' host'}: the proxy must keep the Host header and send /api/* on ${web.NEXT_PUBLIC_TOURS_URL ? 'each' : 'the studio'} host to the API (pages there call their own /api, so the studio's sign-in cookie stays on its host).`);
   } else {
     for (const [, a] of hostKeys) requireValue(!api[a], `${a} is set in api.env but the site has no separate hosts.`);
   }

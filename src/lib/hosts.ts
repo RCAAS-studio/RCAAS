@@ -3,12 +3,13 @@
  *
  *   rcaas.tech                    the public site (the (site) catch-all); www.rcaas.tech → here
  *   studio.rcaas.tech             /studio/**, /login (and /tour, which the studio's previews frame)
- *   tours.rcaas.tech              /{project}[/{space}] (served by /t/…), /tour?space=
+ *   tours.rcaas.tech              / (every tour, served by /t), /{project}[/{space}] (/t/…), /tour?space=
  *   {project}.sites.rcaas.tech    / , /{space} (served by /s/{project}/…), /tour in its frames
  *
- * Off unless NEXT_PUBLIC_STUDIO_URL, NEXT_PUBLIC_TOURS_URL and NEXT_PUBLIC_SITES_DOMAIN are all set:
- * then everything stays on one origin, exactly as before (development, the GitHub Pages copy, a
- * single-host deploy). src/proxy.ts applies routeFor(); the *Href builders write links for the
+ * Each part turns on with its setting: NEXT_PUBLIC_STUDIO_URL moves the studio; with it,
+ * NEXT_PUBLIC_TOURS_URL moves the tours (2026-12-09: tours.rcaas.tech without client-website
+ * hosts); NEXT_PUBLIC_SITES_DOMAIN as well moves client websites. With none set everything stays
+ * on one origin, exactly as before (development, the GitHub Pages copy, a single-host deploy). src/proxy.ts applies routeFor(); the *Href builders write links for the
  * right host. The reverse proxy (Caddy/IIS) must pass the visitor's Host header through and send
  * /api/* to the API on every one of these hosts.
  */
@@ -21,6 +22,9 @@ export interface HostConfig {
   tours: URL | null;
   /** Parent domain of the client websites, e.g. "sites.rcaas.tech". */
   sites: string;
+  /** Tours on their own host: studio and tours both set. */
+  toursSplit: boolean;
+  /** Client websites on their own hosts as well: all three set. */
   multi: boolean;
 }
 
@@ -30,7 +34,7 @@ export function hostConfig(env: { site?: string; studio?: string; tours?: string
   const main = parse(env.site) ?? new URL('http://localhost:3000');
   const studio = parse(env.studio), tours = parse(env.tours);
   const sites = (env.sites || '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
-  return { main, studio, tours, sites, multi: !!(studio && tours && sites) };
+  return { main, studio, tours, sites, toursSplit: !!(studio && tours), multi: !!(studio && tours && sites) };
 }
 
 // Each NEXT_PUBLIC_ name written out in full, so Next inlines it into the browser's copy.
@@ -41,6 +45,7 @@ export const HOSTS = hostConfig({
   sites: process.env.NEXT_PUBLIC_SITES_DOMAIN
 });
 export const MULTI_HOST = HOSTS.multi;
+export const TOURS_HOST = HOSTS.toursSplit;
 
 /** A project id that can also be a DNS label (project ids are [a-z0-9-]+, which also allows
  *  a leading or trailing "-" or more than 63 characters). Others keep /s/<id> on the main host. */
@@ -92,15 +97,14 @@ const redirect = (url: string): Route => ({ type: 'redirect', url });
 export function routeFor(cfg: HostConfig, host: string | null | undefined, pathname: string, search = ''): Route {
   const first = pathname.split('/').filter(Boolean)[0];
   const studioPath = first === 'studio' || pathname === '/login';
-  if (!cfg.multi || !cfg.tours) {
+  if (!cfg.studio || cfg.studio.hostname === cfg.main.hostname) return NEXT;
+  if (!cfg.toursSplit || !cfg.tours) {
     // Studio on its own host, tours and client websites not split (2026-11-27): move only the
     // studio's own pages there, so sign-in always happens on, and returns to, the studio host.
     // Its root goes to /login (which forwards a signed-in visitor to /studio).
-    if (!cfg.studio || cfg.studio.hostname === cfg.main.hostname) return NEXT;
     if (bare(host) === cfg.studio.hostname) return pathname === '/' ? redirect(`${cfg.studio.origin}/login${search}`) : NEXT;
     return studioPath ? redirect(`${cfg.studio.origin}${pathname}${search}`) : NEXT;
   }
-  if (!cfg.studio) return NEXT;
   const k = hostKind(cfg, host);
   if (!k) return NOT_FOUND;
   if (k.kind === 'www') {
@@ -114,9 +118,13 @@ export function routeFor(cfg: HostConfig, host: string | null | undefined, pathn
 
   // Paths one host owns, reached on another: send the browser there.
   if (studioPath && k.kind !== 'studio') return redirect(`${cfg.studio.origin}${pathname}${search}`);
+  // The tours' list is tours.rcaas.tech itself (2026-12-09): /gallery moves there (so a project can't
+  // be called "gallery"; on a client website's host it is still one of its space pages).
+  if (first === 'gallery' && seg.length === 1 && k.kind !== 'site') return redirect(`${cfg.tours.origin}/${search}`);
   if (first === 't' && k.kind !== 'tours') return redirect(`${cfg.tours.origin}/${seg.slice(1).join('/')}${search}`);
   if (first === 's' && second && k.kind !== 'site') {
-    if (LABEL.test(second)) return redirect(`${siteOrigin(cfg, second)}/${seg.slice(2).join('/')}${search}`);
+    // without a sites domain, client websites stay at rcaas.tech/s/<project>
+    if (cfg.sites && LABEL.test(second)) return redirect(`${siteOrigin(cfg, second)}/${seg.slice(2).join('/')}${search}`);
     return k.kind === 'main' ? NEXT : redirect(`${cfg.main.origin}${pathname}${search}`);
   }
 
@@ -128,7 +136,7 @@ export function routeFor(cfg: HostConfig, host: string | null | undefined, pathn
       if (studioPath || pathname === '/tour') return NEXT;
       return redirect(`${cfg.main.origin}${pathname}${search}`);
     case 'tours':
-      if (pathname === '/') return redirect(`${cfg.main.origin}/gallery${search}`);
+      if (pathname === '/') return { type: 'rewrite', path: '/t' };
       if (pathname === '/tour' || first === 't') return NEXT;
       if (seg.length <= 2 && seg.every((s) => SEGMENT.test(s))) return { type: 'rewrite', path: `/t/${seg.join('/')}` };
       return NOT_FOUND;
@@ -152,16 +160,19 @@ const enc = encodeURIComponent;
 export const studioHref = (path: string, absolute = false) =>
   HOSTS.studio ? `${HOSTS.studio.origin}${path}` : `${absolute ? here() : ''}${path}`;
 
+/** Every live tour: tours.rcaas.tech when the tours have their own host, else /gallery. */
+export const galleryHref = () => (TOURS_HOST ? `${HOSTS.tours!.origin}/` : '/gallery');
+
 /** One space's tour (`/tour?space=`), e.g. for embed snippets and share links. */
 export const tourHref = (space: string, absolute = false, query = '') => {
   const path = `/tour?space=${enc(space)}${query}`;
-  return MULTI_HOST ? `${HOSTS.tours!.origin}${path}` : `${absolute ? here() : ''}${path}`;
+  return TOURS_HOST ? `${HOSTS.tours!.origin}${path}` : `${absolute ? here() : ''}${path}`;
 };
 
 /** A project's tour page, or one space of it. */
 export const projectToursHref = (project: string, space?: string, absolute = false) => {
   const rest = `${enc(project)}${space ? `/${enc(space)}` : ''}`;
-  return MULTI_HOST ? `${HOSTS.tours!.origin}/${rest}` : `${absolute ? here() : ''}/t/${rest}`;
+  return TOURS_HOST ? `${HOSTS.tours!.origin}/${rest}` : `${absolute ? here() : ''}/t/${rest}`;
 };
 
 /** A client website, or a page under it: `rest` is "", "/<space>" or "?src=qr". */

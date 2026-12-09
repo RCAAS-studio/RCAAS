@@ -4,15 +4,16 @@ import { ArrowUpRight, Globe, ImageOff } from 'lucide-react';
 import { RoutePath } from '../types';
 import { pageShellClass } from '../components/ui';
 import { API_BASE_URL, getGalleryProjects, type GalleryProject } from '../../../lib/api';
-import { projectToursHref, siteHref } from '../../../lib/hosts';
+import { projectToursHref, siteHref, tourHref } from '../../../lib/hosts';
 import type { ModelFormat } from '../../../@types/scene.types';
 import { srcSetFor } from '../data/images';
 
 /* /gallery/: one card per project (GET /api/gallery/projects), not one per
  * space: a hotel's lobby, restaurant and hall are one project. A card opens
  * the project's own page (/t/<project>), which lists its spaces; a project
- * with a published website links to it from the same card. Links are plain
- * <a>: the tour and websites are their own pages with their own looks. */
+ * with a published website links to it from the same card. A space that
+ * belongs to no project gets a card of its own that opens its tour. Links are
+ * plain <a>: the tour and websites are their own pages with their own looks. */
 
 type ClientSite = { id: string; title: string; line: string };
 
@@ -62,14 +63,16 @@ const ProjectCard: React.FC<{ project: GalleryProject; site: boolean }> = ({ pro
     <article className="group relative flex flex-col rounded-xl overflow-hidden border border-zinc-200 bg-white transition-colors hover:border-zinc-400">
       <div className="relative aspect-16/10 w-full overflow-hidden bg-zinc-100">
         <Cover src={p.cover} />
-        <span className="absolute top-3 left-3 inline-flex items-center px-2 py-0.5 rounded bg-white/90 text-[10px] font-mono uppercase tracking-wider font-semibold text-zinc-800">
-          {p.status === 'delivered' ? 'Completed' : 'In progress'}
-        </span>
+        {p.status && (
+          <span className="absolute top-3 left-3 inline-flex items-center px-2 py-0.5 rounded bg-white/90 text-[10px] font-mono uppercase tracking-wider font-semibold text-zinc-800">
+            {p.status === 'delivered' ? 'Completed' : 'In progress'}
+          </span>
+        )}
       </div>
       <div className="flex flex-1 flex-col gap-2 p-5">
         <h3 className="text-xl font-semibold font-display text-ink">
           {/* the whole card opens the project: the link stretches over it */}
-          <a href={projectToursHref(p.id)} className="after:absolute after:inset-0 focus-visible:outline-none">
+          <a href={p.single ? tourHref(p.id) : projectToursHref(p.id)} className="after:absolute after:inset-0 focus-visible:outline-none">
             {p.title}
           </a>
         </h3>
@@ -80,7 +83,7 @@ const ProjectCard: React.FC<{ project: GalleryProject; site: boolean }> = ({ pro
         {p.spaces.some((s) => s.pending) && (
           <p className="text-[11px] font-mono text-zinc-500">{p.spaces.filter((s) => s.pending).length} coming soon: still being prepared</p>
         )}
-        {names.length > 0 && (
+        {!p.single && names.length > 0 && (
           <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Spaces in this project">
             {names.slice(0, 5).map((n, i) => (
               <li key={i} className="px-2 py-0.5 rounded-full border border-zinc-200 text-xs text-zinc-600">{n}</li>
@@ -90,9 +93,9 @@ const ProjectCard: React.FC<{ project: GalleryProject; site: boolean }> = ({ pro
         )}
         <div className="mt-auto pt-3 flex items-center gap-4 text-sm font-semibold">
           <span className="inline-flex items-center gap-1 text-ink">
-            Explore the project <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+            {p.single ? 'Walk in' : 'Explore the project'} <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
           </span>
-          {site && (
+          {site && !p.single && (
             <a href={siteHref(p.id)} className="relative z-10 inline-flex items-center gap-1 text-zinc-600 hover:text-ink">
               <Globe className="w-4 h-4" aria-hidden="true" /> Website
             </a>
@@ -116,6 +119,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ onNavigate }) => {
 
   const list = Array.isArray(projects) ? projects : [];
   const spaceCount = list.reduce((n, p) => n + p.spaces.filter((s) => !s.pending).length, 0);
+  const projectCount = list.filter((p) => !p.single).length;
 
   return (
     <div className={pageShellClass}>
@@ -143,7 +147,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ onNavigate }) => {
           </p>
           {list.length > 0 && (
             <p className="mt-6 text-xs font-mono text-zinc-500">
-              {list.length} {list.length === 1 ? 'project' : 'projects'} · {spaceCount} {spaceCount === 1 ? 'space' : 'spaces'} open now
+              {projectCount > 0 && `${projectCount} ${projectCount === 1 ? 'project' : 'projects'} · `}{spaceCount} {spaceCount === 1 ? 'space' : 'spaces'} open now
             </p>
           )}
         </motion.div>

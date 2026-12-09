@@ -11,14 +11,15 @@ const LOCALHOST = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 export const mainUrl = () => trim(process.env.CLIENT_ORIGIN) || 'http://localhost:3000';
 const sitesDomain = () => trim(process.env.SITES_DOMAIN).toLowerCase().replace(/^\.+/, '');
-const multi = () => !!(trim(process.env.STUDIO_URL) && trim(process.env.TOURS_URL) && sitesDomain());
+const toursSplit = () => !!(trim(process.env.STUDIO_URL) && trim(process.env.TOURS_URL));
+const multi = () => toursSplit() && !!sitesDomain();
 
 /** A page on the studio (sign-in, reset links). */
 export const studioLink = (path) => `${trim(process.env.STUDIO_URL) || mainUrl()}${path}`;
 
 /** One space in a project's tours. */
 export const tourLink = (project, space) =>
-  multi() ? `${trim(process.env.TOURS_URL)}/${project}/${space}` : `${mainUrl()}/t/${project}/${space}`;
+  toursSplit() ? `${trim(process.env.TOURS_URL)}/${project}/${space}` : `${mainUrl()}/t/${project}/${space}`;
 
 /** A client website's home (a "#section" may follow). */
 export function siteLink(project) {

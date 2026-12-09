@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
+import { galleryHref } from '../../lib/hosts';
 import { useEffect, useState } from 'react';
 import { checkEmbed, getGallery, getProjectTheme } from '../../lib/api';
 import { applyTheme } from '../../lib/uiConfig';
@@ -108,7 +108,7 @@ export default function TourClient() {
       <p>{copy[1]}</p>
       {gate.kind === 'blocked' && gate.space
         ? <a href={`/tour?space=${encodeURIComponent(gate.space)}`} target="_top">Open the tour on RCAAS.tech</a>
-        : <Link href="/gallery">Browse tours</Link>}
+        : <a href={galleryHref()}>Browse tours</a>}
     </div>
   );
 }

@@ -18,10 +18,12 @@ const MULTI_HOST = !!(process.env.NEXT_PUBLIC_STUDIO_URL && process.env.NEXT_PUB
 /** Where fetch() goes. In a browser on separate hosts, the page's own host, whose /api the proxy
  *  hands to the API: the studio's session cookie then belongs to the studio's host alone. On the
  *  server, the API directly when API_INTERNAL_URL says where (no trip out through the public name). */
+// The studio's or the tours' own host (both names written out, so Next inlines them).
 const STUDIO_SAME_ORIGIN =
-  typeof window !== 'undefined' && !!process.env.NEXT_PUBLIC_STUDIO_URL &&
-  process.env.NEXT_PUBLIC_STUDIO_URL.replace(/\/$/, '') ===
-    window.location?.origin; // read at import: a test's stub window has no location
+  typeof window !== 'undefined' &&
+  [process.env.NEXT_PUBLIC_STUDIO_URL, process.env.NEXT_PUBLIC_TOURS_URL].some(
+    (u) => !!u && u.replace(/\/$/, '') === window.location?.origin // read at import: a test's stub window has no location
+  );
 
 const FETCH_BASE =
   typeof window === 'undefined'
@@ -534,13 +536,15 @@ export interface GalleryItem {
   pending?: boolean;
 }
 
-/** One project in the public gallery (GET /api/gallery/projects). */
+/** One project in the public gallery (GET /api/gallery/projects), or with `single` a published
+ *  space that belongs to no project (its id is the space's). */
 export interface GalleryProject {
   id: string;
+  single?: boolean;
   title: string;
   line: string | null;
   kind: string | null;
-  status: 'in-progress' | 'delivered' | 'archived';
+  status: 'in-progress' | 'delivered' | 'archived' | null;
   /** A path on the API: prefix API_BASE_URL. */
   cover: string | null;
   /** How many spaces of each kind: { lcc2: 3, image360: 2 }. */

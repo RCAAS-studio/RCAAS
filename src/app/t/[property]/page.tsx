@@ -1,14 +1,13 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { API_BASE_URL, SERVER_API_URL, apiUrl, withoutNightVersions, type GalleryItem } from '../../../lib/api';
-import { projectToursHref } from '../../../lib/hosts';
+import { galleryHref, projectToursHref } from '../../../lib/hosts';
 import { EnquiryPanel } from '../../../features/enquiry/EnquiryPanel';
 import type { ProjectTheme } from '../../../@types/config.types';
 import { inkOn } from '../../../lib/brandColor';
 import { fontFamily } from '../../../lib/brandFonts';
-import { brandIcons, shareMeta } from '../../../lib/shareMeta';
+import { SITE_URL, brandIcons, shareMeta } from '../../../lib/shareMeta';
 import '../../../features/tour/viewer.css';
 import './hub.css';
 
@@ -130,7 +129,7 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
       )}
 
       <footer className="hub-foot">
-        <span>Virtual tour by <Link href="/">RCAAS.tech</Link></span>
+        <span>Virtual tour by <a href={`${SITE_URL}/`}>RCAAS.tech</a> · <a href={galleryHref()}>More tours</a></span>
       </footer>
 
       {/* the enquiry form, working with no 3D on the page at all */}

@@ -12,6 +12,7 @@ import { ProjectPlannerModal } from './components/ProjectPlannerModal';
 import { PlaceholderRegisterModal } from './components/PlaceholderRegisterModal';
 import { CaptureLidarCursor } from './components/CaptureLidarCursor';
 import { withoutBase } from '../../lib/basePath';
+import { TOURS_HOST, galleryHref } from '../../lib/hosts';
 import { MarketingActionsContext } from './routing/MarketingActions';
 import { useMarketingMetadata } from './routing/useMarketingMetadata';
 import { MarketingJsonLd } from './routing/MarketingJsonLd';
@@ -51,6 +52,8 @@ export default function MarketingShell({ children }: { children: React.ReactNode
   }, []);
 
   const navigateTo = (path: RoutePath) => {
+    // Live tours are tours.rcaas.tech's own page once the tours have their own host: a full move there.
+    if (TOURS_HOST && path.startsWith('/gallery')) return void window.location.assign(galleryHref());
     router.push(path);
     setCurrentPath(path);
     const hash = path.split('#')[1];

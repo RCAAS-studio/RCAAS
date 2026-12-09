@@ -1,5 +1,5 @@
 import { SERVER_API_URL, type GalleryItem } from '../../lib/api';
-import { projectToursHref, siteHref } from '../../lib/hosts';
+import { HOSTS, TOURS_HOST, projectToursHref, siteHref } from '../../lib/hosts';
 import { SITE_URL } from '../../lib/shareMeta';
 import { pageMeta } from '../../features/marketing/meta';
 import { PUBLISHED_POSTS, postPath } from '../../features/marketing/content/blog';
@@ -28,7 +28,8 @@ const LISTED_PAGES = [
 ];
 // Only what the page itself says is indexable: a draft (a guide or industry awaiting approval) is marked noindex by
 // pageMeta (which wants the slash form, as the route entries pass it), so it can never be advertised here while it tells search engines to skip it.
-const PAGES = LISTED_PAGES.filter((p) => !/noindex/i.test(pageMeta(p === '/' ? p : `${p}/`).robots ?? ''));
+// With the tours on their own host, /gallery moves to tours.rcaas.tech, which is listed instead.
+const PAGES = LISTED_PAGES.filter((p) => !(TOURS_HOST && p === '/gallery') && !/noindex/i.test(pageMeta(p === '/' ? p : `${p}/`).robots ?? ''));
 // when the pages' words last changed: bump it with a copy edit (a search engine uses it to decide when to re-read)
 // The static export (GitHub Pages) serves and canonicalises every page with a trailing slash; the Node host
 // redirects to the slash-less form. The sitemap must list the form each host calls canonical.
@@ -61,6 +62,7 @@ export async function GET() {
   }
   const urls: { loc: string; lastmod?: string | null; priority: number }[] = [
     ...PAGES.map((p) => ({ loc: `${SITE_URL}${p === '/' ? '' : p}${TRAIL}`, lastmod: PAGES_MODIFIED, priority: p === '/' ? 1 : 0.7 })),
+    ...(TOURS_HOST ? [{ loc: `${HOSTS.tours!.origin}/`, lastmod: null, priority: 0.8 }] : []),
     ...sites.map((s) => ({ loc: siteHref(s.id, '', true), lastmod: s.publishedAt, priority: 0.8 })),
     ...[...hubs].map(([id, d]) => ({ loc: projectToursHref(id, undefined, true), lastmod: d, priority: 0.6 }))
   ];

@@ -19,7 +19,7 @@ Object.assign(process.env, {
   NEXT_PUBLIC_TOURS_URL: 'https://tours.rcaas.tech',
   NEXT_PUBLIC_SITES_DOMAIN: 'sites.rcaas.tech'
 });
-const { hostConfig, hostKind, routeFor, tourHref, siteHref, projectToursHref, studioHref, HOSTS } = await import('../src/lib/hosts.ts');
+const { hostConfig, hostKind, routeFor, tourHref, siteHref, projectToursHref, studioHref, galleryHref, HOSTS } = await import('../src/lib/hosts.ts');
 
 const cfg = hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech', tours: 'https://tours.rcaas.tech', sites: 'sites.rcaas.tech' });
 const go = (host, path, search = '') => routeFor(cfg, host, path, search);
@@ -35,10 +35,10 @@ test('with no separate hosts configured, every request passes untouched (dev, Pa
   }
 });
 
-test('studio host without the wildcard sites domain (production, 2026-11-27): only the studio pages move', () => {
-  for (const c of [hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech', tours: 'https://tours.rcaas.tech' }),
-    hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech' })]) {
+test('studio host alone (production, 2026-11-27): only the studio pages move', () => {
+  for (const c of [hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech' })]) {
     assert.equal(c.multi, false);
+    assert.equal(c.toursSplit, false);
     const go = (h, p, s = '') => routeFor(c, h, p, s);
     // rcaas.tech/login and old studio links go to the studio, query (next, mode, reset) kept
     assert.deepEqual(go('rcaas.tech', '/login'), to('https://studio.rcaas.tech/login'));
@@ -60,6 +60,42 @@ test('studio host without the wildcard sites domain (production, 2026-11-27): on
       const u = new URL(r.url);
       assert.deepEqual(go(u.host, u.pathname, u.search), next, r.url);
     }
+  }
+});
+
+test('studio and tours hosts without the sites domain (2026-12-09): tours.rcaas.tech serves the tours', () => {
+  const c = hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech', tours: 'https://tours.rcaas.tech' });
+  assert.deepEqual([c.toursSplit, c.multi], [true, false]);
+  const go = (h, p, s = '') => routeFor(c, h, p, s);
+  // the tours host: a project, one of its spaces, the viewer; its root lists every project
+  assert.deepEqual(go('tours.rcaas.tech', '/baseras'), rewrite('/t/baseras'));
+  assert.deepEqual(go('tours.rcaas.tech', '/baseras/lobby'), rewrite('/t/baseras/lobby'));
+  for (const p of ['/tour', '/t/baseras']) assert.deepEqual(go('tours.rcaas.tech', p), next, p);
+  assert.deepEqual(go('tours.rcaas.tech', '/'), rewrite('/t'));
+  // old tour links on the other hosts move there, query kept
+  assert.deepEqual(go('rcaas.tech', '/t/baseras/lobby'), to('https://tours.rcaas.tech/baseras/lobby'));
+  assert.deepEqual(go('studio.rcaas.tech', '/t/baseras'), to('https://tours.rcaas.tech/baseras'));
+  assert.deepEqual(go('rcaas.tech', '/tour', '?space=lobby'), to('https://tours.rcaas.tech/tour?space=lobby'));
+  // the gallery is tours.rcaas.tech itself: every /gallery goes there, query kept
+  assert.deepEqual(go('rcaas.tech', '/gallery'), to('https://tours.rcaas.tech/'));
+  assert.deepEqual(go('rcaas.tech', '/gallery/', '?a=1'), to('https://tours.rcaas.tech/?a=1'));
+  assert.deepEqual(go('studio.rcaas.tech', '/gallery'), to('https://tours.rcaas.tech/'));
+  assert.deepEqual(go('www.rcaas.tech', '/gallery'), to('https://tours.rcaas.tech/'));
+  assert.deepEqual(go('tours.rcaas.tech', '/gallery'), to('https://tours.rcaas.tech/'));
+  assert.deepEqual(go('rcaas.tech', '/t'), to('https://tours.rcaas.tech/'));
+  // with no sites domain, client websites stay at rcaas.tech/s/<project>
+  assert.deepEqual(go('rcaas.tech', '/s/baseras'), next);
+  assert.deepEqual(go('studio.rcaas.tech', '/s/baseras/lobby'), to('https://rcaas.tech/s/baseras/lobby'));
+  // the studio still serves its pages and the viewer its previews frame
+  for (const p of ['/login', '/studio', '/studio/baseras', '/tour']) assert.deepEqual(go('studio.rcaas.tech', p), next, p);
+  assert.deepEqual(go('rcaas.tech', '/login'), to('https://studio.rcaas.tech/login'));
+  // every redirect: one hop, never a loop
+  for (const [h, p, s] of [['rcaas.tech', '/gallery', ''], ['tours.rcaas.tech', '/gallery', ''], ['rcaas.tech', '/t/baseras', ''], ['rcaas.tech', '/tour', '?space=x'],
+    ['studio.rcaas.tech', '/gallery', ''], ['studio.rcaas.tech', '/s/baseras', ''], ['www.rcaas.tech', '/t/baseras', ''], ['studio.rcaas.tech', '/', '']]) {
+    const r = go(h, p, s);
+    assert.equal(r.type, 'redirect', `${h}${p}`);
+    const u = new URL(r.url);
+    assert.notEqual(go(u.host, u.pathname, u.search).type, 'redirect', r.url);
   }
 });
 
@@ -99,7 +135,9 @@ test('each host serves its own paths and sends old links to the right host, quer
     ['studio.rcaas.tech', '/s/basera/lobby', '', to('https://basera.sites.rcaas.tech/lobby')],
     ['studio.rcaas.tech', '/s/bad-', '', to('https://rcaas.tech/s/bad-')],
     // tours
-    ['tours.rcaas.tech', '/', '', to('https://rcaas.tech/gallery')],
+    ['tours.rcaas.tech', '/', '', rewrite('/t')], ['tours.rcaas.tech', '/gallery', '?a=1', to('https://tours.rcaas.tech/?a=1')],
+    ['rcaas.tech', '/gallery', '', to('https://tours.rcaas.tech/')],
+    ['basera.sites.rcaas.tech', '/gallery', '', rewrite('/s/basera/gallery')],
     ['tours.rcaas.tech', '/basera', '', rewrite('/t/basera')],
     ['tours.rcaas.tech', '/basera/lobby', '?src=qr', rewrite('/t/basera/lobby')],
     ['tours.rcaas.tech', '/tour', '?space=x', next], ['tours.rcaas.tech', '/t/basera', '', next],
@@ -145,6 +183,7 @@ test('links point at the host that serves them', () => {
   assert.equal(siteHref('basera', '/lobby'), 'https://basera.sites.rcaas.tech/lobby');
   assert.equal(siteHref('bad-'), '/s/bad-'); // not a DNS label: stays on the public site
   assert.equal(studioHref('/login'), 'https://studio.rcaas.tech/login');
+  assert.equal(galleryHref(), 'https://tours.rcaas.tech/');
   // A local trial keeps the port on client-website hosts.
   const local = hostConfig({ site: 'http://rcaas.localhost:3300', studio: 'http://studio.rcaas.localhost:3300', tours: 'http://tours.rcaas.localhost:3300', sites: 'sites.rcaas.localhost' });
   assert.deepEqual(routeFor(local, 'rcaas.localhost:3300', '/s/basera'), to('http://basera.sites.rcaas.localhost:3300/'));

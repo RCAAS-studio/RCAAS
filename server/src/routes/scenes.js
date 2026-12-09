@@ -50,22 +50,34 @@ async function withPending(g) {
 
 // Public: the gallery by project (2026-12-08): each project with at least one published
 // space, its name, line, status and a cover, and its spaces in the order they were published.
-// Spaces outside a project, night versions and archived projects are left out. A scan already
-// shown by another project's earlier space isn't shown again under a second name (the sample
-// Chyasal House reuses Office Chyasal's scan).
+// A published space outside any project is listed on its own (`single: true`, its id the space's;
+// 2026-12-09, the owner: "if the proper project is not established then only show as space").
+// Night versions and archived projects are left out. A scan already shown by another project's
+// earlier space isn't shown again under a second name (the sample Chyasal House reuses Office Chyasal's scan).
 // ponytail: reads every published snapshot per request; cache it if the gallery grows past ~100 spaces.
 galleryRouter.get('/projects', wrap(async (req, res) => {
-  const all = (await listPublished()).filter((g) => g.propertyId).reverse(); // oldest first
-  const shown = new Map(); // scan -> project that showed it first
+  const all = (await listPublished()).reverse(); // oldest first
+  const shown = new Map(); // scan -> project (or lone space) that showed it first
   const byProject = new Map();
+  const loose = [];
   for (const g of all) {
     if (all.some((d) => d.night === g.id)) continue; // a night version, reached from its day space
-    if (g.scan && shown.has(g.scan) && shown.get(g.scan) !== g.propertyId) continue;
-    if (g.scan) shown.set(g.scan, g.propertyId);
+    const owner = g.propertyId || `space:${g.id}`;
+    if (g.scan && shown.has(g.scan) && shown.get(g.scan) !== owner) continue;
+    if (g.scan) shown.set(g.scan, owner);
+    if (!g.propertyId) { loose.push(g); continue; }
     if (!byProject.has(g.propertyId)) byProject.set(g.propertyId, []);
     byProject.get(g.propertyId).push(g);
   }
   const out = [];
+  for (const g of loose) {
+    const sp = await withPending(g);
+    out.push({
+      id: sp.id, single: true, title: sp.title, line: sp.tagline || null, kind: null, status: null,
+      cover: sp.pending ? null : sp.thumb ?? null, formats: { [sp.format]: 1 }, updatedAt: sp.publishedAt ?? '',
+      spaces: [{ id: sp.id, title: sp.title, thumb: sp.thumb ?? null, format: sp.format, pending: sp.pending }]
+    });
+  }
   for (const [id, listed] of byProject) {
     const p = await getProperty(id);
     if (!p || p.status === 'archived') continue;

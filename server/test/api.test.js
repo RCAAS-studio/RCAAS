@@ -2046,7 +2046,7 @@ test('a 360 photo is a space: a 2:1 picture in; flat, small and fake pictures re
   assert.equal((await send('tiny.png', png(1000, 500))).fin.status, 400, 'too small to look sharp');
   assert.equal((await send('text.jpg', Buffer.from('not a picture at all, just words'))).fin.status, 400);
 
-  // The gallery by project: one entry per project, a scan shown once, unfiled spaces left out
+  // The gallery by project: one entry per project, a scan shown once, a space outside any project on its own
   const a = (await api('POST', '/api/properties', { title: 'Pano Gallery A' })).json.id;
   const b = (await api('POST', '/api/properties', { title: 'Pano Gallery B' })).json.id;
   const pano = { splat: { format: 'image360', variants: { high: { assetId: ok.assetId, meta: 'lobby-360.png' } } } };
@@ -2062,7 +2062,10 @@ test('a 360 photo is a space: a 2:1 picture in; flat, small and fake pictures re
   assert.deepEqual(pa.spaces.map((x) => [x.id, x.format, x.pending]).sort(), [['pano-a-hall', 'lcc2', true], ['pano-a-lobby', 'image360', false]]);
   assert.deepEqual(pa.formats, { image360: 1, lcc2: 1 });
   assert.ok(!list.some((x) => x.id === b), 'a scan already shown under project A is not shown again under B');
-  assert.ok(!list.some((x) => x.spaces.some((sp) => sp.id === 'pano-unfiled')), 'a space outside any project is not a public project');
+  const lone = list.find((x) => x.id === 'pano-unfiled');
+  assert.ok(lone?.single, 'a space outside any project is listed as a single space');
+  assert.deepEqual(lone.spaces.map((x) => x.id), ['pano-unfiled']);
+  assert.ok(!list.some((x) => !x.single && x.spaces.some((sp) => sp.id === 'pano-unfiled')), 'and never inside a project');
   assert.ok(!JSON.stringify(list).includes('scanFile'), 'file paths stay out of the list');
   const hub = (await api('GET', `/api/gallery?property=${a}`)).json;
   assert.equal(hub.find((x) => x.id === 'pano-a-hall').pending, true, 'its project page says the hall is coming');

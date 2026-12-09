@@ -32,6 +32,13 @@ test('studio host alone: reset links go to the studio, tours and websites stay o
     assert.equal(siteLink('basera'), 'https://rcaas.tech/s/basera');
   }));
 
+test('studio and tours hosts, no sites domain: tours on tours.rcaas.tech, websites stay on the site', () =>
+  withEnv({ CLIENT_ORIGIN: 'https://rcaas.tech', STUDIO_URL: 'https://studio.rcaas.tech', TOURS_URL: 'https://tours.rcaas.tech' }, () => {
+    assert.equal(tourLink('basera', 'lobby'), 'https://tours.rcaas.tech/basera/lobby');
+    assert.equal(siteLink('basera'), 'https://rcaas.tech/s/basera');
+    assert.equal(originAllowed('https://tours.rcaas.tech', 'rcaas.tech'), true);
+  }));
+
 test('pages on our own hosts may call the API; other sites may not', () => {
   withEnv({ CLIENT_ORIGIN: 'https://rcaas.tech' }, () => {
     assert.equal(originAllowed(undefined, 'rcaas.tech'), true);
