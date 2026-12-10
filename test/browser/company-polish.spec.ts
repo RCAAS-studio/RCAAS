@@ -67,12 +67,16 @@ test('navigation supports keyboard entry, Escape and focus restoration', async (
     await expect(menu).toBeFocused();
   } else {
     const trigger = page.getByRole('button', { name: 'What we create: show the list' });
-    await trigger.focus(); await trigger.press('ArrowDown');
-    await expect(page.locator('#snav-drop-services a[href]').first()).toBeFocused();
+    // `load` comes before hydration in dev; a key pressed before it is lost, so press until it lands.
+    await expect(async () => {
+      await trigger.press('ArrowDown');
+      await expect(page.locator('#snav-drop-services a[href]').first()).toBeFocused({ timeout: 500 });
+    }).toPass();
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await trigger.press('Enter'); await trigger.press('Tab');
+    // Wait past the 180 ms shut timer the Escape blur starts: reopening must cancel it (failed on CI's slower runner).
+    await trigger.press('Enter'); await page.waitForTimeout(300); await trigger.press('Tab');
     await expect(page.locator('#snav-drop-services a[href]').first()).toBeFocused();
   }
 });

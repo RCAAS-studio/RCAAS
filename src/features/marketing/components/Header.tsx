@@ -231,7 +231,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenP
                   aria-expanded={drop === dk}
                   aria-controls={`snav-drop-${dk}`}
                   aria-label={`${l.label}: show the list`}
-                  onClick={() => setDrop(drop === dk ? null : dk)}
+                  onClick={() => { hold(); setDrop(drop === dk ? null : dk); }}
                   onKeyDown={(e) => {
                     if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey && drop === dk)) {
                       e.preventDefault();
