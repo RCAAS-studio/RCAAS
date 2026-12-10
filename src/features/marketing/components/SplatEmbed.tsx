@@ -43,9 +43,9 @@ const DEMO_SPACES: DemoSpace[] = [
     coords: '27°41\'24.8"N 85°19\'12.5"E',
     poster: IMG['splat-embed/basera-boutique-hotel'],
     waypoints: [
-      { name: 'Traditional Courtyard', rotY: 0.4, rotX: 0.2, zoom: 1.0, camY: 0 },
-      { name: 'Heritage Suites', rotY: 1.8, rotX: 0.3, zoom: 1.4, camY: -20 },
-      { name: 'Carved Colonnade', rotY: 3.2, rotX: 0.15, zoom: 1.2, camY: 10 },
+      { name: 'Lobby Lounge', rotY: 0.4, rotX: 0.2, zoom: 1.0, camY: 0 },
+      { name: 'Rooftop Pool', rotY: 1.8, rotX: 0.3, zoom: 1.4, camY: -20 },
+      { name: 'Banquet Hall', rotY: 3.2, rotX: 0.15, zoom: 1.2, camY: 10 },
     ],
   },
   {
@@ -57,9 +57,9 @@ const DEMO_SPACES: DemoSpace[] = [
     coords: '',
     poster: IMG['splat-embed/nepathya-school-college'],
     waypoints: [
-      { name: 'Academic Quad', rotY: 0, rotX: 0.3, zoom: 0.9, camY: 0 },
-      { name: 'Science Labs', rotY: 2.1, rotX: 0.25, zoom: 1.3, camY: 15 },
-      { name: 'Auditorium Bay', rotY: 4.0, rotX: 0.4, zoom: 1.1, camY: -30 },
+      { name: 'Campus Grounds', rotY: 0, rotX: 0.3, zoom: 0.9, camY: 0 },
+      { name: 'Computer Labs', rotY: 2.1, rotX: 0.25, zoom: 1.3, camY: 15 },
+      { name: 'Library', rotY: 4.0, rotX: 0.4, zoom: 1.1, camY: -30 },
     ],
   },
   {
@@ -72,8 +72,8 @@ const DEMO_SPACES: DemoSpace[] = [
     poster: IMG['splat-embed/madan-ashrit-polytechnic'],
     waypoints: [
       { name: 'Workshops', rotY: 0.5, rotX: 0.2, zoom: 1.1, camY: 0 },
-      { name: 'Fabrication Hall', rotY: 2.4, rotX: 0.35, zoom: 1.3, camY: 10 },
-      { name: 'Polytechnic Quad', rotY: 4.2, rotX: 0.5, zoom: 0.8, camY: -40 },
+      { name: 'Computer Lab', rotY: 2.4, rotX: 0.35, zoom: 1.3, camY: 10 },
+      { name: 'Classrooms', rotY: 4.2, rotX: 0.5, zoom: 0.8, camY: -40 },
     ],
   },
 ];

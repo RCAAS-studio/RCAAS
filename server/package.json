@@ -11,6 +11,9 @@
     "backup": "node scripts/backup-data.js",
     "assets:unused": "node scripts/unused-assets.js",
     "storage:inventory": "node scripts/storage-inventory.js",
+    "projects:keep": "node scripts/keep-projects.js",
+    "r2:check": "node scripts/check-r2.js",
+    "assets:mirror": "node scripts/mirror-assets.js",
     "make-admin": "node scripts/make-admin.js",
     "db:import-users": "node scripts/import-users.js",
     "seed:sample": "node scripts/seed-sample-site.mjs"

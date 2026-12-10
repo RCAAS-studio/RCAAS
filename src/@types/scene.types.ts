@@ -65,6 +65,9 @@ export interface Property {
   id: string;
   version: 1;
   title: string;
+  /** Tour address (tours.rcaas.tech/<address>) when changed from the id; earlier ones redirect. */
+  address?: string;
+  formerAddresses?: string[];
   createdAt: string;
   ownerId: string | null;
   members: string[];

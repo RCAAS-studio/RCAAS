@@ -12,7 +12,7 @@
  */
 import { Router } from 'express';
 import {
-  listProperties, getProperty, createProperty, renameProperty, deleteProperty, listScenes,
+  listProperties, getProperty, createProperty, renameProperty, deleteProperty, listScenes, findProperty, setPropertyAddress, addressOf,
   addPropertyMember, removePropertyMember, propertyIsVisible, propertyStaffSees, propertyIsManageable, propertyIsClaimable, claimProperty, setPropertyTheme, setPropertyInfo, setLeadEmails, setPropertyFeatures, FEATURES, setPropertyStatus, setPropertyKind
 } from '../store.js';
 import { listLeads, leadsCsv } from '../leadsStore.js';
@@ -47,12 +47,13 @@ const freshSession = async (req) => (await fresh(req.session)) ?? { sub: req.ses
 const NOT_FOUND = { error: 'That project does not exist.' };
 
 /** Public: a project's branding, WhatsApp number and whether it takes
- *  enquiries and bookings, for its tours. Nothing else about it. */
+ *  enquiries and bookings, for its tours. Nothing else about it. Found by its id or any tour
+ *  address it has had; `address` is the current one (its /t/ page redirects the others). */
 propertiesRouter.get('/:id/theme', wrap(async (req, res) => {
-  const p = await getProperty(req.params.id);
+  const p = await findProperty(req.params.id);
   if (!p) return res.status(404).json(NOT_FOUND);
   res.json({
-    title: p.title, theme: p.theme ?? {}, whatsapp: p.info?.whatsapp ?? null,
+    id: p.id, address: addressOf(p), title: p.title, theme: p.theme ?? {}, whatsapp: p.info?.whatsapp ?? null,
     features: { enquiries: p.features.enquiries, reservations: p.features.reservations }
   });
 }));
@@ -389,6 +390,17 @@ propertiesRouter.patch('/:id', requireEditorSession, wrap(async (req, res) => {
   const renamed = await renameProperty(req.params.id, req.body?.title);
   await record(req, existing.id, 'renamed the project', renamed.title, `was “${existing.title}”`);
   res.json(renamed);
+}));
+
+/** The project's tour address (tours.rcaas.tech/<address>); old ones keep redirecting. Owner or admin. */
+propertiesRouter.put('/:id/address', requireEditorSession, wrap(async (req, res) => {
+  const session = await freshSession(req);
+  const existing = await getProperty(req.params.id);
+  if (!existing || !propertyIsVisible(existing, session)) return res.status(404).json(NOT_FOUND);
+  if (!propertyIsManageable(existing, session)) return res.status(403).json({ error: 'Only the project’s owner can change its address.' });
+  const next = await setPropertyAddress(existing.id, req.body?.address);
+  if (addressOf(next) !== addressOf(existing)) await record(req, existing.id, 'changed the tour address', next.title, `/${addressOf(existing)} → /${addressOf(next)}`);
+  res.json(next);
 }));
 
 /** Its spaces are kept and become unfiled; nothing published changes. Owner or admin. */

@@ -31,6 +31,7 @@ test('real website editing survives a failed save and keeps published content is
   await page.getByRole('button',{name:/New project/}).click();
   const creation=page.getByRole('dialog',{name:'New project'});
   await creation.getByLabel('Project name').fill(`Disposable website ${randomUUID()}`);
+  await creation.getByRole('button',{name:'Next: no scan yet',exact:true}).click(); // two panels: name and scan, then kind and brand
   await creation.getByRole('button',{name:'Create empty project',exact:true}).click();
   await expect(page).toHaveURL(/\/studio\/[^/]+\/?$/);
   const project={id:new URL(page.url()).pathname.split('/').filter(Boolean).at(-1)!};

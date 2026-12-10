@@ -72,7 +72,7 @@ export default async function ToursHome() {
                 <li key={p.id}>
                   {/* A plain <a>: the tour holds a page-singleton renderer and wants a full load. */}
                   {open
-                    ? <a className="hub-card" href={p.single ? tourHref(p.id) : projectToursHref(p.id)}>{body}</a>
+                    ? <a className="hub-card" href={p.single ? tourHref(p.id) : projectToursHref(p.address ?? p.id)}>{body}</a>
                     : <div className="hub-card is-pending">{body}</div>}
                   {!p.single && sites.has(p.id) && (
                     <a className="hub-card-go" href={siteHref(p.id)} style={{ display: 'inline-block', margin: '8px 4px 0' }}>Their website ↗</a>

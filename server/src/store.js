@@ -133,6 +133,15 @@ export const saveScene = serialized('documents', async (id, doc, { creator = nul
   return withId;
 });
 
+/** A space's name in its draft only (2026-12-10, the project home's Rename): the id, links and
+ *  embeds stay, and visitors see the new name once it is published again (rule 3). */
+export const renameSceneTitle = serialized('documents', async (id, title) => {
+  const raw = await readRaw(sceneFile(id));
+  if (!raw) return null;
+  await writeFileWhole(sceneFile(id), JSON.stringify({ ...raw, title }, null, 2));
+  return { id, title, was: raw.title || id, propertyId: raw.propertyId ?? null };
+});
+
 /* ------------------------------------------------------------------ */
 /* Publishing (§7.5) — immutable snapshots, visitors read only these   */
 /* ------------------------------------------------------------------ */
@@ -502,7 +511,8 @@ export const createProperty = serialized('documents', async (title, ownerId = nu
   if (!base) throw badRequest('Use at least one letter or number in the name.');
   // Two projects may share a name (2026-12-03): the second "Mantra" gets the id mantra-2, its
   // own storage folder, and is still called "Mantra" everywhere a person reads it.
-  const id = uniqueSlug(base, new Set((await listProperties()).map((p) => p.id)));
+  // not another project's tour address either (setPropertyAddress), or /t/<id> would find that one
+  const id = uniqueSlug(base, namesHeld(await listProperties(), null));
   const storagePrefix = uniqueSlug(storageSlug(clean) || id, await takenPrefixes());
   const doc = { id, version: 1, title: clean, storagePrefix, ownerId, members: [], staff: [], createdAt: new Date().toISOString(), ...(PLACE_KINDS.includes(kind) ? { kind } : {}) };
   await fs.mkdir(PROPERTIES_DIR, { recursive: true });
@@ -527,6 +537,45 @@ export const renameProperty = serialized('documents', async (id, title) => {
   const p = await getProperty(id);
   if (!p) return null;
   const next = { ...p, title: cleanTitle(title) };
+  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  return next;
+});
+
+/**
+ * A project's tour address (2026-12-10): tours.rcaas.tech/<address>. The id never changes (every
+ * store is filed under it), so the address is kept beside it, and every address the project had
+ * before still finds it (`formerAddresses`), so old links and QR codes redirect. No address: the id.
+ */
+export const addressOf = (p) => p.address || p.id;
+// first path segments the tours host and the main site keep for themselves
+const RESERVED_ADDRESSES = new Set(['t', 's', 'tour', 'gallery', 'api', 'studio', 'login', 'assets', 'media', 'images', 'blog', 'work']);
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Every id and address other projects hold, now or before. */
+const namesHeld = (props, exceptId) => new Set(props.filter((p) => p.id !== exceptId)
+  .flatMap((p) => [p.id, p.address, ...(p.formerAddresses ?? [])].filter(Boolean)));
+
+/** The project an id or a tour address (current or former) names, or null. */
+export async function findProperty(name) {
+  if (typeof name !== 'string' || !SLUG.test(name)) return null;
+  return (await getProperty(name)) ?? (await listProperties()).find((p) => p.address === name || p.formerAddresses?.includes(name)) ?? null;
+}
+
+/** Throws 400 on a bad address, 409 on one another project holds (or held). */
+export const setPropertyAddress = serialized('documents', async (id, raw) => {
+  const p = await getProperty(id);
+  if (!p) return null;
+  const address = storageSlug(String(raw ?? '')).slice(0, 60).replace(/-+$/, '');
+  if (address.length < 2) throw badRequest('Use at least two letters or numbers in the address.');
+  if (RESERVED_ADDRESSES.has(address)) throw badRequest(`“${address}” is kept for the site itself. Pick another address.`);
+  if (namesHeld(await listProperties(), id).has(address)) {
+    throw Object.assign(new Error(`Another project uses “${address}”. Pick another address.`), { status: 409 });
+  }
+  const current = addressOf(p);
+  if (address === current) return p;
+  // the id always finds the project, so it is never kept as a former address
+  const formerAddresses = [...new Set([...(p.formerAddresses ?? []), current])].filter((a) => a !== address && a !== id).slice(-20);
+  const { address: _was, ...rest } = p;
+  const next = { ...rest, ...(address === id ? {} : { address }), formerAddresses };
   await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
   return next;
 });

@@ -226,7 +226,7 @@ export function planFrom(tris, walk = [], marks = null) {
   }
   // 7. tidy up, as a draughtsman would: each wall line exactly straight
   //    through its doors and windows, holes in the scan closed, corners and
-  //    T-junctions meeting, and what's left loose and short of the ceiling
+  //    T-junctions meeting, what's left loose and short of the ceiling
   //    dropped (a high cut tells walls and columns from furniture)
   const sillNear = nearTest(pointsAlong(lowCut), 0.12);
   const tallNear = nearTest(pointsAlong(cutAt(floorZ + HIGH_CUT)
@@ -267,11 +267,16 @@ export function planFrom(tris, walk = [], marks = null) {
   const { rooms, doors, windows } = !byPath && !traced.length && !openings.length
     ? { rooms: [], doors: [], windows: [] }
     : roomsFrom(inside, byPath ? rWalk : [], lowCut, rLines, box, traced, openings);
+  // as drawn (2026-12-10): corners whose arms cross meet, a wall that steps
+  // out or in is joined across its step, and a thick wall's end is closed.
+  // After the rooms, doors and windows, so those (and the names given to
+  // rooms) stay as they were.
+  const drawn = capEnds(joinJogs(joinUp(inside, rWalk, true), rWalk));
   // a thick wall seen from both sides: two parallel faces 6–40 cm apart,
   // mostly overlapping → drawn solid between them
   const solids = [];
   for (const o of ['h', 'v']) {
-    const f = inside
+    const f = drawn
       .filter((w) => (o === 'h' ? Math.abs(w[1] - w[3]) < 0.02 : Math.abs(w[0] - w[2]) < 0.02))
       .map((w) => (o === 'h' ? [w[1], Math.min(w[0], w[2]), Math.max(w[0], w[2])] : [w[0], Math.min(w[1], w[3]), Math.max(w[1], w[3])]))
       .sort((m, n) => m[0] - n[0]);
@@ -299,7 +304,7 @@ export function planFrom(tris, walk = [], marks = null) {
     size: [r2(box[2] - box[0]), r2(box[3] - box[1])],
     floorArea: Math.round(area),
     box: box.map(r2),
-    walls: walls.filter((w) => inBox(w[0], w[1]) && inBox(w[2], w[3])).map((w) => w.map(r2)),
+    walls: drawn.map((w) => w.map(r2)),
     walk: rWalk.filter((p, i) => i % 5 === 0 && inBox(p[0], p[1])).map((p) => p.map(r2)),
     floor: floorTris
       .map((f) => [...rot([f[0], f[1]]), ...rot([f[2], f[3]]), ...rot([f[4], f[5]])])
@@ -660,8 +665,12 @@ function dropScraps(walls) {
  *  there as well (a corner); an end up to OVER past the wall is cut back to
  *  it. Never across a third wall, nor across a stretch wider than 30 cm that
  *  the scanner walked through (a doorway by a corner). The smallest moves go
- *  first; a second round finishes what the first one made possible. */
-function joinUp(walls, path) {
+ *  first; a second round finishes what the first one made possible. With
+ *  `corners` (the drawing pass, after the rooms are found), an L whose arms
+ *  cross is closed too: one wall runs up to OVER past the other's end, which
+ *  stops within CORNER of it; both end where they meet. */
+const CORNER = 0.15; // m
+function joinUp(walls, path, corners = false) {
   const W = walls.map((w) => [...w]);
   const steps = []; // the walked path in 20 cm steps
   for (const p of path) if (!steps.length || Math.hypot(p[0] - steps.at(-1)[0], p[1] - steps.at(-1)[1]) >= 0.2) steps.push(p);
@@ -691,8 +700,9 @@ function joinUp(walls, path) {
           const grow = t * out; // > 0: w grows; < 0: w is cut back
           if (grow > JOIN || grow < -OVER || -grow > L - 0.05) return;
           const ue = s < -0.02 ? 0 : s > uL + 0.02 ? 1 : -1, ugrow = ue === 0 ? -s : ue === 1 ? s - uL : 0;
-          if (ugrow > JOIN || (ue >= 0 && joined(W, j, ue))) return;
-          if (grow < 0 && ue >= 0) return; // cut back only onto the wall itself
+          const crossedL = corners && grow < 0 && ue >= 0 && ugrow <= CORNER;
+          if (ugrow > JOIN || (ue >= 0 && joined(W, j, ue) && !crossedL)) return;
+          if (grow < 0 && ue >= 0 && !crossedL) return; // cut back only onto the wall itself (or at a crossed corner)
           if (Math.abs(grow) < 0.005 && ugrow < 0.005) return;
           cands.push({ cost: Math.abs(grow) + ugrow, i, e, j, ue, grow, x: ex + t * dx, y: ey + t * dy });
         });
@@ -714,6 +724,105 @@ function joinUp(walls, path) {
     }
   }
   return W;
+}
+
+/** A wall that steps out or in (a window bay, a pilaster, a recess) is scanned
+ *  as two parallel pieces whose ends stop side by side, a few cm to JOG apart.
+ *  A draughtsman joins them with a short wall across (2026-12-10): both loose
+ *  ends meet halfway along and the step is drawn. Only for ends facing each
+ *  other (each piece's loose end towards the other piece, at most GAP apart
+ *  along the wall or overlapping by less than JOG_OVER and half the shorter
+ *  piece, so a thick wall's two faces never count), and never across another
+ *  wall or where the scanner walked through (a passage between them). The
+ *  closest pairs go first. */
+const JOG = 0.6; // m: two parallel pieces this far apart (or closer) can be one stepped wall
+const JOG_OVER = 0.5; // m: ... overlapping by less than this
+function joinJogs(walls, path) {
+  const W = walls.map((w) => [...w]);
+  const axis = (w) => (Math.abs(w[1] - w[3]) < 0.02 ? 'h' : Math.abs(w[0] - w[2]) < 0.02 ? 'v' : '');
+  // a wall as along-axis span [a, b] at offset c (h: y = c from x = a to b)
+  const span = (w, o) => (o === 'h' ? [Math.min(w[0], w[2]), Math.max(w[0], w[2]), (w[1] + w[3]) / 2] : [Math.min(w[1], w[3]), Math.max(w[1], w[3]), (w[0] + w[2]) / 2]);
+  const pt = (o, along, c) => (o === 'h' ? [along, c] : [c, along]);
+  const loose = (i, x, y) => !W.some((u, j) => j !== i && segDist(x, y, u) < 0.05);
+  const hits = (s, k1, k2) => W.some((u, k) => k !== k1 && k !== k2 && crosses(s, u));
+  const walked = (s) => path.some((p, k) => k > 0 && crosses(s, [...path[k - 1], ...p]));
+  const cands = [];
+  for (let i = 0; i < W.length; i++) {
+    const o = axis(W[i]);
+    if (!o) continue;
+    for (let j = 0; j < W.length; j++) {
+      if (i === j || axis(W[j]) !== o) continue;
+      const [ai, bi, ci] = span(W[i], o), [aj, bj, cj] = span(W[j], o);
+      const d = Math.abs(ci - cj), g = aj - bi; // i's high end towards j's low end
+      if (ai >= aj || d < 0.03 || d > JOG || g > GAP || -g >= JOG_OVER || -g >= Math.min(bi - ai, bj - aj) / 2) continue;
+      if (!loose(i, ...pt(o, bi, ci)) || !loose(j, ...pt(o, aj, cj))) continue;
+      cands.push({ cost: d + Math.abs(g), i, j, o, at: (bi + aj) / 2, ci, cj });
+    }
+  }
+  cands.sort((p, q) => p.cost - q.cost);
+  const used = new Set(), added = []; // ends taken: i's high end, j's low end (a wall can step at both ends)
+  for (const c of cands) {
+    if (used.has(`${c.i}:b`) || used.has(`${c.j}:a`)) continue;
+    const step = [...pt(c.o, c.at, c.ci), ...pt(c.o, c.at, c.cj)];
+    if (hits(step, c.i, c.j) || walked(step)) continue;
+    const [ai] = span(W[c.i], c.o), [, bj] = span(W[c.j], c.o);
+    W[c.i] = [...pt(c.o, ai, c.ci), ...pt(c.o, c.at, c.ci)];
+    W[c.j] = [...pt(c.o, c.at, c.cj), ...pt(c.o, bj, c.cj)];
+    added.push(step);
+    used.add(`${c.i}:b`).add(`${c.j}:a`);
+  }
+  return [...W, ...added];
+}
+/** A thick wall seen from both sides (two parallel faces 6–40 cm apart, side
+ *  by side, as `solids` finds them) is left open where it ends, at a doorway,
+ *  a window or a corner of the scan. Where both faces' loose ends stop within
+ *  CAP of each other along the wall, they're trimmed to one line and closed
+ *  across it, as a draughtsman draws a wall's end (2026-12-10). Never across
+ *  another wall. */
+const CAP = 0.15; // m
+function capEnds(walls) {
+  const W = walls.map((w) => [...w]);
+  const axis = (w) => (Math.abs(w[1] - w[3]) < 0.02 ? 'h' : Math.abs(w[0] - w[2]) < 0.02 ? 'v' : '');
+  const span = (w, o) => (o === 'h' ? [Math.min(w[0], w[2]), Math.max(w[0], w[2]), (w[1] + w[3]) / 2] : [Math.min(w[1], w[3]), Math.max(w[1], w[3]), (w[0] + w[2]) / 2]);
+  const pt = (o, along, c) => (o === 'h' ? [along, c] : [c, along]);
+  const loose = (i, x, y) => !W.some((u, j) => j !== i && segDist(x, y, u) < 0.05);
+  const cands = [];
+  for (let i = 0; i < W.length; i++) {
+    const o = axis(W[i]);
+    if (!o) continue;
+    for (let j = i + 1; j < W.length; j++) {
+      if (axis(W[j]) !== o) continue;
+      const [ai, bi, ci] = span(W[i], o), [aj, bj, cj] = span(W[j], o);
+      const d = Math.abs(ci - cj);
+      if (d < 0.06 || d > 0.4 || Math.min(bi, bj) - Math.max(ai, aj) < 0.6 * Math.min(bi - ai, bj - aj)) continue;
+      for (const e of ['a', 'b']) {
+        const ei = e === 'a' ? ai : bi, ej = e === 'a' ? aj : bj;
+        if (Math.abs(ei - ej) > CAP || !loose(i, ...pt(o, ei, ci)) || !loose(j, ...pt(o, ej, cj))) continue;
+        cands.push({ cost: d + Math.abs(ei - ej), i, j, o, e, at: (ei + ej) / 2, ci, cj });
+      }
+    }
+  }
+  cands.sort((p, q) => p.cost - q.cost);
+  const used = new Set(), added = [];
+  for (const c of cands) {
+    if (used.has(`${c.i}:${c.e}`) || used.has(`${c.j}:${c.e}`)) continue;
+    const cap = [...pt(c.o, c.at, c.ci), ...pt(c.o, c.at, c.cj)];
+    if (W.some((u, k) => k !== c.i && k !== c.j && crosses(cap, u))) continue;
+    for (const [k, cc] of [[c.i, c.ci], [c.j, c.cj]]) {
+      const [a, b] = span(W[k], c.o);
+      W[k] = c.e === 'a' ? [...pt(c.o, c.at, cc), ...pt(c.o, b, cc)] : [...pt(c.o, a, cc), ...pt(c.o, c.at, cc)];
+    }
+    added.push(cap);
+    used.add(`${c.i}:${c.e}`).add(`${c.j}:${c.e}`);
+  }
+  return [...W, ...added];
+}
+/** Does segment s cross segment w (touching at an end counts)? */
+function crosses(s, w) {
+  const rx = s[2] - s[0], ry = s[3] - s[1], qx = w[2] - w[0], qy = w[3] - w[1], den = rx * qy - ry * qx;
+  if (Math.abs(den) < 1e-12) return false;
+  const t = ((w[0] - s[0]) * qy - (w[1] - s[1]) * qx) / den, v = ((w[0] - s[0]) * ry - (w[1] - s[1]) * rx) / den;
+  return t > 0.001 && t < 0.999 && v >= 0 && v <= 1;
 }
 
 /** Something in the room, not a wall: whatever stands on its own (touching

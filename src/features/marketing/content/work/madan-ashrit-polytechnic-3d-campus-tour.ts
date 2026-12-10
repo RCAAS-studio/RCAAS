@@ -44,7 +44,13 @@ export const madanAshrit: CaseStudyContent = {
     'Prospective students and their families can walk the workshops and labs from one link before they visit, and the admissions team sends the same link and QR code in reply to enquiries.',
   resultsPending: 'Tour visits and admissions enquiries since launch.',
   clientVoicePending: 'A quote from the institute, with written permission.',
-  gallery: [],
+  // Views from our own 3D capture of the campus (2026-12-10).
+  gallery: [
+    { src: '/assets/images/case-madan-ashrit-polytechnic/gallery-computer-lab.webp', alt: 'Computer lab at Madan Ashrit Memorial Polytechnic Institute with rows of workstations', caption: 'The computer lab, as students see it in the 3D tour.' },
+    { src: '/assets/images/case-madan-ashrit-polytechnic/gallery-floor-lobby.webp', alt: 'Upper-floor lobby with classroom doors at Madan Ashrit Memorial Polytechnic Institute', caption: 'An upper-floor lobby with the classroom doors around it.' },
+    { src: '/assets/images/case-madan-ashrit-polytechnic/gallery-stairs.webp', alt: 'Staircase at Madan Ashrit Memorial Polytechnic Institute', caption: 'One of the staircases between the floors.' },
+    { src: '/assets/images/case-madan-ashrit-polytechnic/gallery-entrance.webp', alt: 'Doorway onto the balcony at Madan Ashrit Memorial Polytechnic Institute, with the institute sign outside', caption: 'A doorway onto the balcony, with the institute sign outside.' },
+  ],
   used: [{ label: '3D virtual tours', path: '/services/immersive-experiences/3d-virtual-tours/' }],
   industry: { label: 'Education', path: '/industries/education/' },
   nextSlug: 'basera-boutique-hotel-3d-experience',

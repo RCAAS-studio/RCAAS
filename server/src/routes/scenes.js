@@ -2,7 +2,7 @@
 import express, { Router } from 'express';
 import {
   listScenes, getScene, saveScene, publishChecks, readiness, publishScene, unpublishScene,
-  getPublishedScene, revertToPublished, listPublished, getProperty, setSceneProperty, listVersions, restoreVersion, deleteScene
+  getPublishedScene, revertToPublished, listPublished, getProperty, setSceneProperty, listVersions, restoreVersion, deleteScene, addressOf, renameSceneTitle
 } from '../store.js';
 import { requireEditorSession } from '../middleware/auth.js';
 import { sceneGuard, optionalSession, visibleScenes, mayWorkOnScene } from '../access.js';
@@ -86,6 +86,7 @@ galleryRouter.get('/projects', wrap(async (req, res) => {
     for (const sp of spaces) formats[sp.format] = (formats[sp.format] ?? 0) + 1;
     out.push({
       id,
+      address: addressOf(p),
       title: p.theme?.brand || p.title,
       line: p.info?.tagline || spaces.find((sp) => sp.tagline)?.tagline || null,
       kind: p.kind ?? null,
@@ -254,6 +255,16 @@ scenesRouter.delete('/:id', requireEditorSession, sceneGuard, wrap(async (req, r
   if (!gone) return notFound(res, req.params.id);
   await record(req, gone.propertyId, 'deleted a space', gone.title);
   res.json(gone);
+}));
+
+// Rename one space from the project home: its draft's name only (renameSceneTitle).
+scenesRouter.patch('/:id', requireEditorSession, sceneGuard, wrap(async (req, res) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 80) : '';
+  if (!title) return res.status(400).json({ error: 'Give the space a name.' });
+  const renamed = await renameSceneTitle(req.params.id, title);
+  if (!renamed) return notFound(res, req.params.id);
+  if (renamed.was !== title) await record(req, renamed.propertyId, 'renamed a space', title, `was “${renamed.was}”`);
+  res.json(renamed);
 }));
 
 // The studio's space list: only the spaces your projects allow. (Visitors

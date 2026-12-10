@@ -20,7 +20,7 @@ const TITLE_MAX = 80;
 const DEFAULT_ACCENT = '#b08d57';
 const LOGO_MAX = 2 * 1024 * 1024;
 type Source = 'lcc2' | 'model' | 'video360';
-const STEPS = ['Project', 'First space', 'Brand', 'Review'] as const;
+const STEPS = ['Name and scan', 'Kind and brand'] as const;
 
 /** "Bar_Restro" (a folder), "Bar_Restro.zip", "…/Bar_Restro.lcc2" or "Lobby.fbx" -> "Bar Restro". */
 function nameFromUpload(files: StagedFile[]): string {
@@ -34,9 +34,9 @@ function nameFromUpload(files: StagedFile[]): string {
 const isVideo = (f: StagedFile) => isVideo360File(f.relPath);
 
 /**
- * New project, one step at a time (2026-12-09): the project's name and kind,
- * its first space (optional; the upload runs on while the later steps are
- * filled in), its brand (optional), then a review with Create. With a first
+ * New project in two panels (2026-12-10, the owner's order): the name and its
+ * first scan (optional; the upload runs on while the second panel is filled
+ * in), then what kind of place it is and its brand, with Create. With a first
  * space the project opens with it loaded — never an empty viewer. The export goes through exactly the studio uploader's path
  * (chunked, resumable, validated server-side, §7.1) as the space's high
  * variant; medium/low can be added inside the project later.
@@ -223,23 +223,23 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const pct = progress?.bytesTotal ? Math.round((progress.bytesSent / progress.bytesTotal) * 100) : 0;
   const uploadLine = stage ? `Converting: ${stage}…` : progress?.phase === 'processing' ? 'Uploaded. Checking it on the server…' : `Uploading… ${pct}%`;
 
-  // One step at a time: what the project is, its first space, its brand, then a check before it is made.
-  const stepOk = [!!title.trim(), !(status === 'done' && !spaceName.trim()), true, true];
+  // Two panels: the name and its scan, then the kind and the brand (Create is on the second).
+  const firstOk = !!title.trim() && !(status === 'done' && !spaceName.trim());
+  const [dir, setDir] = useState<'next' | 'back' | ''>('');
   const go = (to: number) => {
-    if (createdId || to === step) return;
-    if (to > step) {
-      if (!stepOk.slice(0, to).every(Boolean)) return;
-      if (step <= 2 && to > 2) { const problem = infoProblem(info); if (problem) { setStep(2); setCreateError(problem); return; } }
-    }
+    if (createdId || to === step || (to > step && !firstOk)) return;
     setCreateError('');
+    setDir(to > step ? 'next' : 'back');
     setStep(to);
     setReached((r) => Math.max(r, to));
   };
   const headingRef = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   useEffect(() => { if (moved.current) headingRef.current?.focus(); moved.current = true; }, [step]);
-  const nextLabel = step === 1 && status !== 'done' && !uploading ? 'Skip: add spaces later' : 'Next';
-  const spaceKind = result?.format === 'video360' ? '360 video' : result?.format && result.format !== 'lcc2' ? '3D model' : 'Lixel Studio export';
+  const nextLabel = status === 'done' || uploading ? 'Next' : 'Next: no scan yet';
+  const firstSpaceLine = uploading ? `First space: ${uploadLine}`
+    : status === 'done' ? `First space: ${spaceName.trim() || starter.firstSpace}, ready`
+      : status === 'error' ? 'The first space didn’t upload. Go back to try again.' : 'No first space: add spaces from the project’s home.';
 
   const brandPreview = (
     <div className="np-brand-preview" style={{ '--acc': accent, '--acc-ink': inkOn(accent), '--face': fontFamily(font) } as React.CSSProperties}>
@@ -256,7 +256,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         <header className="np-head">
           <div>
             <h2 id="np-title">New project</h2>
-            <p>Four short steps. Only the name is needed; everything else can be changed later.</p>
+            <p>Two short steps. Only the name is needed; everything else can be changed later.</p>
           </div>
           <button className="np-x" onClick={close} aria-label="Close">✕</button>
         </header>
@@ -273,28 +273,18 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
 
         <div className="np-body">
           {step === 0 && (
-            <section className="np-main np-step">
-              <h3 ref={headingRef} tabIndex={-1}>The project</h3>
+            <section key="name" className={`np-main np-step np-from-${dir}`}>
+              <h3 ref={headingRef} tabIndex={-1}>Name the project and add its first scan</h3>
               <label className="np-field">
                 <span>Project name <b aria-hidden>*</b></span>
                 <input
                   value={title} maxLength={TITLE_MAX} autoFocus placeholder="Basera Boutique Hotel"
                   onChange={(e) => setTitle(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') go(1); }}
                 />
                 <small>The client or place, as you will look for it. {title.length}/{TITLE_MAX}</small>
               </label>
-              <div className="np-field">
-                <span>Kind of place</span>
-                <PlaceKindPicker value={kind} onChange={setKind} />
-                <StarterSummary kind={kind} />
-              </div>
-            </section>
-          )}
-
-          {step === 1 && (
-            <section className="np-main">
-              <h3 ref={headingRef} tabIndex={-1}>The first space</h3>
+              <div className="np-part">
+              <h4>First space <small className="np-optional">optional</small></h4>
               <div className="np-sources" role="radiogroup" aria-label="What are you uploading?">
                 <button
                   role="radio" aria-checked={source === 'lcc2'} className={`np-source ${source === 'lcc2' ? 'on' : ''}`}
@@ -420,14 +410,21 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
               <label className="np-field np-space-name">
                 <span>Name of this space{status === 'done' && <b aria-hidden> *</b>}</span>
                 <input value={spaceName} maxLength={TITLE_MAX} placeholder={starter.firstSpace} onChange={(e) => setSpaceName(e.target.value)} />
-                <small>Named from the upload; change it if you like. No scan yet? Skip this step and add spaces from the project’s home.</small>
+                <small>Named from the upload; change it if you like. No scan yet? Go on without one and add spaces from the project’s home.</small>
               </label>
+              </div>
             </section>
           )}
 
-          {step === 2 && (
-            <section className="np-main np-step">
-              <h3 ref={headingRef} tabIndex={-1}>The brand <small className="np-optional">optional</small></h3>
+          {step === 1 && (
+            <section key="kind" className={`np-main np-step np-from-${dir}`}>
+              <h3 ref={headingRef} tabIndex={-1}>What kind of place is {title.trim() || 'it'}?</h3>
+              <div className="np-field">
+                <PlaceKindPicker value={kind} onChange={setKind} />
+                <StarterSummary kind={kind} />
+              </div>
+              <div className="np-part">
+              <h4>Brand <small className="np-optional">optional</small></h4>
               <p className="np-note">How the tour and website look to visitors. Branding on the project changes it later.</p>
               {brandPreview}
               <div className="np-brand-row">
@@ -477,39 +474,8 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                   <BrandInfoFields value={info} onChange={setInfo} />
                 </div>
               </div>
-            </section>
-          )}
-
-          {step === 3 && (
-            <section className="np-main np-step">
-              <h3 ref={headingRef} tabIndex={-1}>Check and create</h3>
-              <dl className="np-review">
-                <div>
-                  <dt>Project</dt>
-                  <dd><b>{title.trim()}</b> · {starter.label}</dd>
-                  {!createdId && <button type="button" className="np-link-btn" onClick={() => go(0)}>Change</button>}
-                </div>
-                <div>
-                  <dt>First space</dt>
-                  <dd>
-                    {uploading ? uploadLine
-                      : status === 'done' && result ? <><b>{spaceName.trim() || starter.firstSpace}</b> · {spaceKind}{result.bytes ? ` · ${formatBytes(result.bytes)}` : ''}</>
-                        : 'None yet. Add spaces from the project’s home.'}
-                  </dd>
-                  {!createdId && <button type="button" className="np-link-btn" onClick={() => go(1)}>Change</button>}
-                </div>
-                <div>
-                  <dt>Brand</dt>
-                  <dd>{brandPreview}</dd>
-                  {!createdId && <button type="button" className="np-link-btn" onClick={() => go(2)}>Change</button>}
-                </div>
-              </dl>
+              </div>
               {createError && <p className="np-err" role="alert">{createError}</p>}
-              <p className="np-note">
-                {uploading ? 'Create waits for the upload to finish.'
-                  : status === 'done' ? 'Opens straight into the editor with this space loaded.'
-                    : 'Opens the project’s home, where you add spaces.'}
-              </p>
             </section>
           )}
         </div>
@@ -517,13 +483,13 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         <footer className="np-foot">
           {step > 0 && !createdId && <button type="button" className="np-back" onClick={() => go(step - 1)}>Back</button>}
           <p className="np-note" aria-live="polite">
-            {step !== 3 && createError ? <span className="np-err">{createError}</span>
-              : step !== 1 && uploading ? `First space: ${uploadLine}` : `Step ${step + 1} of ${STEPS.length}`}
+            {step === 0 ? (createError ? <span className="np-err">{createError}</span> : uploading ? 'The upload goes on while you fill in the next step.' : `Step 1 of ${STEPS.length}`)
+              : firstSpaceLine}
           </p>
-          {step < 3
-            ? <button type="button" className="np-create" disabled={!stepOk[step]} onClick={() => go(step + 1)}>{nextLabel}</button>
+          {step === 0
+            ? <button type="button" className="np-create" disabled={!firstOk} onClick={() => go(1)}>{nextLabel}</button>
             : <button type="button" className="np-create" disabled={!canCreate} onClick={create}>
-              {creating ? (storing ? 'Storing the scan…' : 'Creating…') : firstSpaceWaits ? 'Try the first space again' : createdId ? 'Open the project' : status === 'done' ? 'Create project' : 'Create empty project'}
+              {creating ? (storing ? 'Storing the scan…' : 'Creating…') : firstSpaceWaits ? 'Try the first space again' : createdId ? 'Open the project' : uploading ? 'Waiting for the upload…' : status === 'done' ? 'Create project' : 'Create empty project'}
             </button>}
         </footer>
 

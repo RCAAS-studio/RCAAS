@@ -633,7 +633,20 @@ test('a project carries its own branding: name, accent, font and logo', async ()
   // public, for the tour: just the branding, and the WhatsApp number visitors are shown anyway
   cookie = '';
   const pub = await api('GET', `/api/properties/${pid}/theme`);
-  assert.deepEqual(Object.keys(pub.json).sort(), ['features', 'theme', 'title', 'whatsapp']);
+  // id and the tour address (2026-12-10) are public anyway: they are in every tour link
+  assert.deepEqual(Object.keys(pub.json).sort(), ['address', 'features', 'id', 'theme', 'title', 'whatsapp']);
+  assert.equal(pub.json.address, pid);
+  // a new tour address finds it, and so does the id; the answer names the current one
+  assert.equal((await api('PUT', `/api/properties/${pid}/address`, { address: 'branded' })).status, 401, 'signed in only');
+  signIn();
+  const moved = await api('PUT', `/api/properties/${pid}/address`, { address: 'Branded Hotel and Spa' });
+  assert.equal(moved.status, 200);
+  for (const name of ['branded-hotel-and-spa', pid]) {
+    const found = await api('GET', `/api/properties/${name}/theme`);
+    assert.deepEqual([found.json.id, found.json.address], [pid, 'branded-hotel-and-spa'], name);
+  }
+  assert.equal((await api('PUT', `/api/properties/${pid}/address`, { address: 'tour' })).status, 400);
+  cookie = '';
   assert.equal(pub.json.theme.accent, '#1f6feb');
   assert.equal((await api('PUT', `/api/properties/${pid}/theme`, { accent: '#000000' })).status, 401);
 

@@ -204,6 +204,36 @@ test('marks are cleaned: points in metres, rooms of 3 corners or more, doors and
   assert.deepEqual(cleanMarks(null), { version: 1, rooms: [], openings: [] });
 });
 
+// joints as drawn (2026-12-10): steps, thick walls' ends, crossed corners
+const box6 = [...slab(0, 0, 6, 4, 0), ...slab(0, 0, 6, 4, 2.6)];
+
+test('a wall that steps out is joined across its step, unless someone walked through there', () => {
+  // the south wall steps 50 cm out at x = 3; the scan missed the short face of the step
+  const scene = [...box6, ...wall(0, 0, 3.05, 0), ...wall(2.95, 0.5, 6, 0.5), ...wall(6, 0.5, 6, 4), ...wall(6, 4, 0, 4), ...wall(0, 4, 0, 0)];
+  const p = planFrom(scene, line(1, 2, 5, 2));
+  assert.ok(full(3, 0, 3, 0.5)(p), `the step is drawn: ${JSON.stringify(p.walls)}`);
+  assert.ok(full(0, 0, 3, 0)(p) && full(3, 0.5, 6, 0.5)(p), 'both pieces end at it');
+  const walkedThrough = planFrom(scene, [...line(1, 2, 2, 0.25), ...line(2, 0.25, 4, 0.25), ...line(4, 0.25, 5, 2)]);
+  assert.ok(!walkedThrough.walls.some((w) => Math.abs(w[0] - 3) < 0.06 && Math.abs(w[2] - 3) < 0.06), 'a passage between them stays open');
+});
+
+test('a thick wall\'s end is closed, and drawn solid up to it', () => {
+  // a 20 cm partition from the south wall, both faces stopping at y = 2.5
+  const scene = [...box6, ...wall(0, 0, 6, 0), ...wall(6, 0, 6, 4), ...wall(6, 4, 0, 4), ...wall(0, 4, 0, 0),
+    ...wall(3, 0, 3, 2.5), ...wall(3.2, 0, 3.2, 2.5)];
+  const p = planFrom(scene, line(1, 3.2, 5, 3.2));
+  assert.ok(full(3, 2.5, 3.2, 2.5)(p), `the end is closed: ${JSON.stringify(p.walls.filter((w) => w[0] > 2.9 && w[0] < 3.3))}`);
+  assert.ok(p.solids.some((s) => Math.abs(s[3] - 2.5) < 0.02 || Math.abs(s[1] - 2.5) < 0.02), 'and drawn solid up to it');
+});
+
+test('a corner whose arms cross meets: the overshoot is cut back', () => {
+  // the north wall runs 10 cm past the corner; the east wall stops 3 cm short of it
+  const scene = [...box6, ...wall(0, 0, 6, 0), ...wall(6, 0, 6, 3.97), ...wall(0, 4, 6.1, 4), ...wall(0, 4, 0, 0)];
+  const p = planFrom(scene, line(1, 2, 5, 2));
+  assert.ok(full(0, 4, 6, 4)(p), `north ends at the corner: ${JSON.stringify(along(p, 4))}`);
+  assert.equal(p.walls.flatMap(ends).filter((e) => near(e, [6, 4])).length, 2, 'two walls meet at (6, 4)');
+});
+
 test('a gap nobody walked through, with wall under it at sill height, is a window', () => {
   const sill = quad([4, 1, 0], [4, 2, 0], [4, 2, 0.9], [4, 1, 0.9]);
   const east = [...wall(4, 0, 4, 1), ...wall(4, 2, 4, 3), ...sill];

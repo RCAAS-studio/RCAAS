@@ -46,7 +46,10 @@ export function checkConfig(web, api) {
     for (const key of ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) {
       requireValue(!!api[key], `${key} is required for s3.`);
     }
-    warnings.push('S3/R2 paths and an independent object backup still need verification.');
+    requireValue(!api.S3_ENDPOINT || /^https:\/\/[^/]+\/?$/.test(api.S3_ENDPOINT), 'S3_ENDPOINT must be https://<host> with no bucket or path (R2: https://<account-id>.r2.cloudflarestorage.com).');
+    requireValue(!/\.r2\.cloudflarestorage\.com/.test(api.S3_ENDPOINT ?? '') || (api.S3_REGION || 'auto') === 'auto', 'R2 wants S3_REGION=auto.');
+    requireValue(api.S3_PREFIX === undefined || /^[a-z0-9-]+\/$/.test(api.S3_PREFIX), 'S3_PREFIX is a folder name ending in "/" (assets/).');
+    warnings.push('With s3: run `npm run r2:check`, push the scans (`npm run assets:push`, twice), and schedule `npm run assets:mirror` as the scans\' backup (deploy/README.md, "Moving scans to R2").');
   }
   if (api.DATABASE_URL) warnings.push('PostgreSQL is configured but not tested by this check; validate import, outage recovery and backup/restore separately.');
   else warnings.push('Accounts use JSON files. All application file stores require ONE API process.');

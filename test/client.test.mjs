@@ -538,7 +538,7 @@ test('areas convert to square feet, rounded, with thousands separators', async (
   assert.equal(sqft(24.5), '264');
 });
 
-test('a case study goes public only with its 3D link, location and date, and no placeholder showing', async () => {
+test('a case study goes public only with its location and date, and no placeholder showing (3D link optional)', async () => {
   const { isCaseStudyPublished } = await import('../src/features/marketing/content/work/published.ts');
   const study = {
     titleTag: 'T', metaDescription: 'D', h1: 'H', heroResult: 'R', embedCaption: 'C', challenge: 'a', story: 'b', built: 'c', received: 'd',
@@ -552,5 +552,6 @@ test('a case study goes public only with its 3D link, location and date, and no 
   assert.equal(isCaseStudyPublished({ ...study, gallery: [{ src: '/a.webp', alt: 'Lobby', caption: '[[TBC: credit]]' }] }), false, 'a chip in a photo caption');
   assert.equal(isCaseStudyPublished({ ...study, gallery: [{ src: '/a.webp', alt: 'Lobby', caption: 'The lobby' }] }), true, 'a captioned photo');
   assert.equal(isCaseStudyPublished({ ...study, resultsPending: '[[TBI: results]]' }), true, 'review-only notes never show on a published page');
-  for (const key of ['embedUrl', 'location', 'date']) assert.equal(isCaseStudyPublished({ ...study, [key]: null }), false, `no ${key}`);
+  for (const key of ['location', 'date']) assert.equal(isCaseStudyPublished({ ...study, [key]: null }), false, `no ${key}`);
+  assert.equal(isCaseStudyPublished({ ...study, embedUrl: null }), true, 'a 3D link is optional');
 });

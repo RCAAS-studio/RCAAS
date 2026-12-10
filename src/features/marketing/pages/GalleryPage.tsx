@@ -72,7 +72,7 @@ const ProjectCard: React.FC<{ project: GalleryProject; site: boolean }> = ({ pro
       <div className="flex flex-1 flex-col gap-2 p-5">
         <h3 className="text-xl font-semibold font-display text-ink">
           {/* the whole card opens the project: the link stretches over it */}
-          <a href={p.single ? tourHref(p.id) : projectToursHref(p.id)} className="after:absolute after:inset-0 focus-visible:outline-none">
+          <a href={p.single ? tourHref(p.id) : projectToursHref(p.address ?? p.id)} className="after:absolute after:inset-0 focus-visible:outline-none">
             {p.title}
           </a>
         </h3>

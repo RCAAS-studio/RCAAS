@@ -129,6 +129,9 @@ export const setProjectKind = (id: string, kind: PlaceKind) =>
 /** Title only; the id (and every URL and space pointing at it) stays. */
 export const renameProperty = (id: string, title: string) =>
   request<Property>(`/api/properties/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+/** The tour address (tours.rcaas.tech/<address>): the id never changes, and old addresses redirect. */
+export const setPropertyAddress = (id: string, address: string) =>
+  request<Property>(`/api/properties/${encodeURIComponent(id)}/address`, { method: 'PUT', body: JSON.stringify({ address }) });
 /** Its spaces are kept and become unfiled; published tours are untouched. */
 /** Make a project from before accounts yours (then private to you). */
 export const claimProperty = (id: string) =>
@@ -489,6 +492,9 @@ export const LAST_PROJECT_KEY = 'threedview.lastProject';
 export const moveSceneToProperty = (sceneId: string, propertyId: string | null) =>
   request(`/api/scenes/${sceneId}/property`, { method: 'POST', body: JSON.stringify({ propertyId }) });
 
+/** Renames one space's draft (its id, links and embeds stay); visitors see it after the next publish. */
+export const renameSpace = (sceneId: string, title: string) =>
+  request<{ id: string; title: string; was: string }>(`/api/scenes/${encodeURIComponent(sceneId)}`, { method: 'PATCH', body: JSON.stringify({ title }) });
 /** Deletes one space: its draft and published versions. The project and its scan file stay. */
 export const deleteScene = (sceneId: string) =>
   request(`/api/scenes/${encodeURIComponent(sceneId)}`, { method: 'DELETE' });
@@ -540,6 +546,8 @@ export interface GalleryItem {
  *  space that belongs to no project (its id is the space's). */
 export interface GalleryProject {
   id: string;
+  /** Its tour address, tours.rcaas.tech/<address> (the id unless changed); a project only. */
+  address?: string;
   single?: boolean;
   title: string;
   line: string | null;

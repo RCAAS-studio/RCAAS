@@ -2,7 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import {
-  apiUrl, deleteScene, getActivity, getGallery, getProjectLeads, getProjectReport, getProperty, getPublishState, getReservations, getScenes,
+  apiUrl, deleteScene, renameSpace, getActivity, getGallery, getProjectLeads, getProjectReport, getProperty, getPublishState, getReservations, getScenes,
   getSiteDraft, setProjectFeatures, LAST_PROJECT_KEY, type ActivityEntry, type ProjectReport, type PublishState, type Reservation
 } from '../../../lib/api';
 import { siteHref, tourHref } from '../../../lib/hosts';
@@ -16,7 +16,7 @@ import type { ApiScene, Property } from '../../../@types/scene.types';
 import type { ProjectFeatures } from '../../../@types/config.types';
 import { QrCode } from '../../../features/studio/QrCode';
 import { ChangePlaceKind } from '../../../features/studio/PlaceKindPicker';
-import { ask, toast } from '../../../components/ui/Ask';
+import { ask, askText, toast } from '../../../components/ui/Ask';
 import '../../../features/studio/editor.css';
 import '../../../features/studio/home.css';
 
@@ -151,6 +151,24 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
     }
   };
 
+  const rename = async ({ scene, state }: Space) => {
+    const name = scene.title || scene.id;
+    const live = state?.status === 'published';
+    const next = await askText({
+      title: `Rename “${name}”`,
+      body: `Its links and embed codes stay the same.${live ? ' Visitors see the new name after you publish it again.' : ''}`,
+      label: 'Space name', value: name, action: 'Rename'
+    });
+    if (next == null || next === name) return;
+    try {
+      await renameSpace(scene.id, next);
+      toast(`Renamed to “${next}”.`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That didn’t rename. Try again.');
+    }
+  };
+
   const removeSpace = async ({ scene, state }: Space) => {
     const name = scene.title || scene.id;
     const live = state?.status === 'published';
@@ -212,7 +230,7 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
 
           <h2 className="ph-h">Spaces</h2>
           <div className="ph-spaces">
-            {spaces.map((s) => <SpaceCard key={s.scene.id} space={s} base={base} visits={home.report?.spaces.find((x) => x.id === s.scene.id)?.visits} onDelete={() => removeSpace(s)} />)}
+            {spaces.map((s) => <SpaceCard key={s.scene.id} space={s} base={base} visits={home.report?.spaces.find((x) => x.id === s.scene.id)?.visits} onRename={() => rename(s)} onDelete={() => removeSpace(s)} />)}
             <button className="ph-space ph-space-add" onClick={() => setUploading(true)}>
               <span className="ph-add-mark" aria-hidden>＋</span>
               <span>{spaces.length ? 'Upload another space' : 'Upload the first space'}</span>
@@ -313,7 +331,7 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
 }
 
 /** A space: its picture (once published), whether it's live, how ready it is, its visits this month. */
-function SpaceCard({ space: { scene, state, pic }, base, visits, onDelete }: { space: Space; base: string; visits?: number; onDelete: () => void }) {
+function SpaceCard({ space: { scene, state, pic }, base, visits, onRename, onDelete }: { space: Space; base: string; visits?: number; onRename: () => void; onDelete: () => void }) {
   const ready = state?.ready ?? [];
   const done = ready.filter((c) => c.done).length;
   const edit = `${base}/edit?space=${encodeURIComponent(scene.id)}`;
@@ -342,6 +360,7 @@ function SpaceCard({ space: { scene, state, pic }, base, visits, onDelete }: { s
       <span className="ph-links ph-space-actions">
         <a href={edit}>Edit</a>
         {state?.status === 'published' && <a href={tourHref(scene.id)} target="_blank" rel="noopener">Open the tour ↗</a>}
+        <button type="button" className="ph-space-ren" onClick={onRename}>Rename</button>
         <button type="button" className="ph-space-del" onClick={onDelete}>Delete</button>
       </span>
     </article>

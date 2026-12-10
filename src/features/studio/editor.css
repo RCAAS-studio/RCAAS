@@ -120,7 +120,7 @@
   z-index: 30;
   overflow: visible;
 }
-.ed2-brand { display: flex; align-items: center; gap: 10px; min-width: 180px; }
+.ed2-brand { display: flex; align-items: center; gap: 10px; min-width: 118px; }
 /* Home: back to the marketing site. A plain <a> — leaving the editor must
  * tear the renderer down, which only a full load does (§12). */
 /* It wears the brand mark's gradient (site.css .site-mark) — the logo, not a
@@ -156,7 +156,7 @@
 .ed2-proj:focus { outline: none; background: var(--ed-well); border-color: var(--ed-line-lit); }
 
 .ed2-preview {
-  appearance: none; cursor: pointer; padding: 9px 18px; border-radius: 999px;
+  appearance: none; cursor: pointer; padding: 9px 18px; border-radius: 999px; white-space: nowrap;
   font: 600 11.5px var(--sans, sans-serif); letter-spacing: 0.01em;
   color: var(--ed-signal-ink); border: 1px solid var(--ed-signal); background: var(--ed-signal);
   transition: filter 0.12s;
@@ -896,7 +896,7 @@
 .ed2-crumb a { color: var(--ed-text-dim); text-decoration: none; }
 .ed2-crumb a:hover { color: var(--ed-text); }
 .ed2-crumb-here { color: var(--ed-text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-.ed2-top .ed2-crumb { padding-right: 14px; border-right: 1px solid var(--ed-line); }
+.ed2-top .ed2-crumb { padding-right: 14px; border-right: 1px solid var(--ed-line); min-width: auto; } /* never narrower than "Projects /" and the ellipsed name */
 
 .ed2-warn { color: var(--ed-danger); margin: 8px 0 0; }
 
@@ -1033,14 +1033,14 @@
 .pl-menu-list button.is-danger { color: var(--ed-danger); }
 
 /* ------------------- project switcher in the editor top bar ------------------- */
-.ed2-switch { position: relative; min-width: 0; }
+.ed2-switch { position: relative; min-width: 72px; } /* the project name stays readable (ellipsed) on a crowded bar */
 .ed2-switch-btn {
-  display: inline-flex; align-items: center; gap: 4px; max-width: 240px;
+  display: inline-flex; align-items: center; gap: 4px; max-width: min(240px, 100%); /* shrinks with a crowded top bar instead of running under the brand */
   padding: 5px 6px 5px 8px; margin: -5px 0; border-radius: var(--ed-r-sm); cursor: pointer;
   font: 600 12.5px var(--sans); color: var(--ed-text); background: transparent; border: 1px solid transparent;
 }
 .ed2-switch-btn:hover, .ed2-switch-btn[aria-expanded="true"] { background: var(--ed-raise); border-color: var(--ed-line); }
-.ed2-switch-btn .ed2-switch-name { overflow: hidden; text-overflow: ellipsis; }
+.ed2-switch-btn .ed2-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed2-switch-menu { left: 0; top: calc(100% + 12px); width: 280px; }
 .ed2-switch-lbl { margin: 4px 8px 6px; font: 600 10.5px var(--sans); color: var(--ed-text-dim); }
 .ed2-switch-item {
@@ -1082,8 +1082,8 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
   color: var(--ed-text-dim); background: var(--ed-raise); border: 1px solid var(--ed-line);
 }
 .np-x:hover { color: var(--ed-text); border-color: var(--ed-line-lit); }
-.np-body { padding: 18px 28px 18px; }
-/* one step at a time (2026-12-09): a numbered rail, the step, then Back / Next or Create */
+.np-body { padding: 18px 28px 18px; overflow-x: clip; }
+/* two steps (2026-12-10): a numbered rail, the panel, then Back / Next or Create */
 .np-steps { list-style: none; display: flex; gap: 8px; margin: 0; padding: 16px 28px 0; }
 .np-steps li { flex: 1; min-width: 0; }
 .np-steps button {
@@ -1103,15 +1103,15 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 .np h3:focus { outline: none; }
 .np-step h3 { margin: 0; }
 .np-optional { font: 500 11.5px var(--sans); color: var(--ed-text-dim); margin-left: 6px; }
-.np-space-name { margin-top: 16px; }
-.np-review { margin: 0; display: flex; flex-direction: column; gap: 10px; }
-.np-review > div {
-  display: grid; grid-template-columns: 110px 1fr auto; gap: 12px; align-items: center;
-  padding: 12px 14px; border-radius: 12px; background: var(--ed-panel); border: 1px solid var(--ed-line);
-}
-.np-review dt { font: 600 12.5px var(--sans); color: var(--ed-text-dim); }
-.np-review dd { margin: 0; min-width: 0; font: 500 13.5px/1.5 var(--sans); }
-.np-review dd b { font-weight: 650; }
+.np-space-name { margin-top: 2px; }
+/* each panel has two parts (name then scan; kind then brand), and slides in from the side it comes from */
+.np-part { display: flex; flex-direction: column; gap: 14px; padding-top: 18px; border-top: 1px solid var(--ed-line); }
+.np-part h4 { margin: 0; font: 650 13.5px var(--sans); }
+.np-from-next { animation: np-in-next 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.np-from-back { animation: np-in-back 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes np-in-next { from { opacity: 0; translate: 32px 0; } }
+@keyframes np-in-back { from { opacity: 0; translate: -32px 0; } }
+@media (prefers-reduced-motion: reduce) { .np-from-next, .np-from-back { animation: none; } }
 .np-foot { display: flex; align-items: center; gap: 12px; padding: 0 28px 24px; }
 .np-foot .np-note { flex: 1; min-width: 0; }
 .np-foot .np-create { margin: 0; padding: 12px 24px; }
@@ -1123,8 +1123,6 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 @media (max-width: 560px) {
   .np-steps button { font-size: 0; gap: 0; justify-content: center; }
   .np-steps button b { font-size: 11.5px; }
-  .np-review > div { grid-template-columns: 1fr auto; }
-  .np-review dd { grid-column: 1 / -1; grid-row: 2; }
   .np-foot { flex-wrap: wrap; }
   .np-foot .np-note { flex-basis: 100%; order: -1; }
   .np-foot .np-create { flex: 1; }
@@ -1550,4 +1548,6 @@ a.ed2-user-option { display: block; text-decoration: none; }
 }
 .ed2-quality select:hover { color: var(--ed-text); border-color: var(--ed-line-lit); }
 .ed2-quality option { color: #111; }
-@media (max-width: 1100px) { .ed2-quality { display: none; } }
+@media (max-width: 1279px) { .ed2-quality { display: none; } } /* the bar is full below 1280 px (the tour has its own Quality) */
+/* the editor's bar is full below 1500 px: the account shows its initials (its name stays in the button's label) */
+@media (max-width: 1499px) { .ed2-top .ed2-user-name { display: none; } }

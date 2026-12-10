@@ -19,7 +19,7 @@ export interface CaseStudyContent {
   placeType: string;
   placeName: string;
   snapshot: { label: string; value: string }[];
-  // Launch rule: without a 3D link, location and date the page stays draft.
+  // Launch rule: without a location and date the page stays draft (the 3D link is optional).
   embedUrl: string | null;
   location: string | null;
   date: string | null;

@@ -44,7 +44,13 @@ export const nepathya: CaseStudyContent = {
     'Families who can’t travel to Tilottama can walk the campus from home, and the admissions team shares the tour as one link with every enquiry.',
   resultsPending: 'Tour visits, time spent and admissions enquiries since launch.',
   clientVoicePending: 'A quote from the college, with written permission.',
-  gallery: [],
+  // Views from our own 3D capture of the campus (2026-12-10).
+  gallery: [
+    { src: '/assets/images/case-nepathya-school-college/gallery-block-entrance.webp', alt: 'An entrance to one of the brick blocks at Nepathya School and College', caption: 'An entrance to one of the brick campus blocks, from our 3D capture.' },
+    { src: '/assets/images/case-nepathya-school-college/gallery-paved-walk.webp', alt: 'Paved walk between campus blocks at Nepathya School and College, with the playground beyond', caption: 'The paved walk between the blocks, with the playground beyond.' },
+    { src: '/assets/images/case-nepathya-school-college/gallery-glass-hall.webp', alt: 'Glass-walled hall with a ramp at its door at Nepathya School and College', caption: 'A glass-walled hall with a ramp at its door.' },
+    { src: '/assets/images/case-nepathya-school-college/gallery-block-steps.webp', alt: 'Steps up to the doors of a campus block at Nepathya School and College', caption: 'Steps up to the doors of a campus block.' },
+  ],
   used: [{ label: '3D virtual tours', path: '/services/immersive-experiences/3d-virtual-tours/' }],
   industry: { label: 'Education', path: '/industries/education/' },
   nextSlug: 'madan-ashrit-polytechnic-3d-campus-tour',

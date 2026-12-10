@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { API_BASE_URL, SERVER_API_URL, apiUrl, withoutNightVersions, type GalleryItem } from '../../../lib/api';
 import { galleryHref, projectToursHref } from '../../../lib/hosts';
@@ -20,16 +20,17 @@ import './hub.css';
  * a branding change shows at once.
  */
 
-type Hub = { title: string; theme: ProjectTheme; whatsapp: string | null; enquiries: boolean; spaces: GalleryItem[] };
+type Hub = { id: string; address: string; title: string; theme: ProjectTheme; whatsapp: string | null; enquiries: boolean; spaces: GalleryItem[] };
 
 async function load(id: string): Promise<Hub | null> {
   const opts = { cache: 'no-store' } as const;
   try {
     const t = await fetch(`${SERVER_API_URL}/api/properties/${encodeURIComponent(id)}/theme`, opts);
     if (!t.ok) return null;
-    const { title, theme, whatsapp, features } = await t.json();
-    const g = await fetch(`${SERVER_API_URL}/api/gallery?property=${encodeURIComponent(id)}`, opts);
-    return { title, theme: theme ?? {}, whatsapp: whatsapp ?? null, enquiries: features?.enquiries !== false, spaces: g.ok ? withoutNightVersions(await g.json()) : [] };
+    // `id` may be a tour address (current or former): the API answers with the project's id and current address
+    const { id: pid, address, title, theme, whatsapp, features } = await t.json();
+    const g = await fetch(`${SERVER_API_URL}/api/gallery?property=${encodeURIComponent(pid)}`, opts);
+    return { id: pid, address: address || pid, title, theme: theme ?? {}, whatsapp: whatsapp ?? null, enquiries: features?.enquiries !== false, spaces: g.ok ? withoutNightVersions(await g.json()) : [] };
   } catch {
     return null;
   }
@@ -46,7 +47,7 @@ export async function generateMetadata({ params }: { params: Promise<{ property:
     `Walk ${name} in 3D: ${hub.spaces.map((s) => s.title).join(', ')}. Send an enquiry from inside the room.`,
     apiUrl(hub.spaces.find((s) => s.thumb)?.thumb) ?? (hub.theme.logo ? `${API_BASE_URL}/api/assets/${hub.theme.logo}` : null)
     ),
-    alternates: { canonical: projectToursHref(property) },
+    alternates: { canonical: projectToursHref(hub.address) },
     ...brandIcons(hub.theme.favicon, API_BASE_URL)
   };
 }
@@ -56,6 +57,8 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
   const { property } = await params;
   const hub = await load(property);
   if (!hub) notFound();
+  // an old address (or the id, once the address changed): 307, so a later change can't loop a cached redirect
+  if (property !== hub.address) redirect(projectToursHref(hub.address));
 
   const name = hub.theme.brand || hub.title;
   const accent = hub.theme.accent || '#b08d57';
@@ -65,7 +68,7 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
   const first = open[0];
   const ordered = [...open, ...hub.spaces.filter((s) => s.pending)];
   // A plain <a>: the tour holds a page-singleton renderer and wants a full load.
-  const walk = (id: string) => `/t/${encodeURIComponent(property)}/${encodeURIComponent(id)}`;
+  const walk = (id: string) => `/t/${encodeURIComponent(hub.address)}/${encodeURIComponent(id)}`;
 
   return (
     <div className="hub" style={{ '--gold': accent, '--gold-ink': inkOn(accent), '--serif': fontFamily(hub.theme.font) } as React.CSSProperties}>
@@ -133,7 +136,7 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
       </footer>
 
       {/* the enquiry form, working with no 3D on the page at all */}
-      <EnquiryPanel sceneId="hub" sceneName={`${name} (project page)`} propertyId={property} label={`Ask ${name}`} whatsapp={hub.whatsapp} enquiries={hub.enquiries} />
+      <EnquiryPanel sceneId="hub" sceneName={`${name} (project page)`} propertyId={hub.id} label={`Ask ${name}`} whatsapp={hub.whatsapp} enquiries={hub.enquiries} />
     </div>
   );
 }

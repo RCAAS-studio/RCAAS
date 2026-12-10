@@ -77,7 +77,7 @@ export const CaseStudyPage: React.FC<CaseStudyPageProps> = ({ study, onNavigate 
 
         {!published && (
           <div role="note" className="mb-8 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50 px-5 py-3.5 text-xs font-mono text-amber-900 leading-relaxed">
-            Draft · hidden from search until this case study has its 3D link, location and date, and no placeholder is left (Register W0{index + 1}).
+            Draft · hidden from search until this case study has its location and date, and no placeholder is left (Register W0{index + 1}).
           </div>
         )}
 

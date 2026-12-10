@@ -53,6 +53,20 @@ Stop editing/uploading on the source PC during the final data copy. Copy the com
 
 Keep `ASSET_DRIVER=local` initially unless the R2 paths have been populated and verified. The audit found missing assets and five projects with missing owners; those are still separate launch gates. Git does not contain the uploaded assets. In-progress uploads made before the ownership fix must restart.
 
+### Moving scans to R2 (2026-12-10)
+
+Run each step from `server\` with the API's own settings: its `.env`, or prefix the command with `node.exe C:\RCAAS\ops\with-env.mjs C:\RCAAS\config\api.env --` as elsewhere in this guide. Nothing here deletes a local file.
+
+1. **Cloudflare:** the bucket (`rcaas-assets`) with **public access off** (no r2.dev URL, no custom domain): visitors get scans through the API, which checks drafts, publishing and unpublishing. Use an API token with Object Read & Write on this bucket only.
+2. **Settings:** fill `S3_ENDPOINT` (`https://<account-id>.r2.cloudflarestorage.com`), `S3_BUCKET`, `S3_REGION=auto`, `S3_PREFIX=assets/`, the two keys. Keep `ASSET_DRIVER=local` for now.
+3. `npm run r2:check`: writes, reads (whole and by byte range), lists and deletes one probe, and checks an unsigned read is refused. Every line must say `ok`. (Passed on 2026-12-10 from the office PC with the current keys.)
+4. `npm run assets:push -- --dry-run`, then `npm run assets:push`, then `npm run assets:push` again: the second real run must send nothing (it compares size and MD5).
+5. Set `ASSET_DRIVER=s3`, run `check-config.mjs`, restart the API. Then `npm run storage:inventory` must list no scan as missing; open each live tour.
+6. **Scans' backup:** schedule `npm run assets:mirror -- D:\RCAAS\assets-mirror` nightly beside `npm run backup`. It downloads only what is new. The mirror has ASSET_DIR's layout, so going back is `ASSET_DRIVER=local`, `ASSET_DIR=<the mirror>`, restart.
+7. Keep the old `ASSET_DIR` until the mirror has run once and the tours have been checked; then it can go.
+
+The front end and the API deploy together (background finalize, 2026-11-27): an older studio tab reads finalize's 202 as a result. Hard-reload open studio tabs after the deploy.
+
 ## 3. Configure production values
 
 Copy `web.env.example` to `C:\RCAAS\config\web.env`, `api.env.example` to `C:\RCAAS\config\api.env`, and `Caddyfile` to `C:\RCAAS\config\Caddyfile`. Copy `with-env.mjs`, `check-config.mjs`, `backup-files.mjs`, `postgres-env.mjs`, `restore-check.mjs` and `Backup.ps1` into `C:\RCAAS\ops`.

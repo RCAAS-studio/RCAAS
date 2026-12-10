@@ -4,8 +4,9 @@ import { ask, askText, toast } from '../../components/ui/Ask';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createProperty, deleteProperty, claimProperty, getProperties, getScenes, moveSceneToProperty, renameProperty,
-  setProjectStatus, getSession, LAST_PROJECT_KEY, getGallery, apiUrl, type SessionUser
+  setProjectStatus, setPropertyAddress, getSession, LAST_PROJECT_KEY, getGallery, apiUrl, type SessionUser
 } from '../../lib/api';
+import { projectToursHref } from '../../lib/hosts';
 import { useStudioSession } from '../../features/auth/useStudioSession';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import { StudioAccount } from '../../features/studio/StudioAccount';
@@ -279,6 +280,28 @@ function ProjectCard({ project, current, me, onChanged, pic }: { project: Proper
     }
   };
 
+  // The tour address (tours.rcaas.tech/<address>): the id never changes; the old address redirects.
+  const changeAddress = async () => {
+    setMenu(false);
+    setError('');
+    const now = project.address ?? project.id;
+    // after a rename, offer the new name as the address
+    const fromName = project.title.toLowerCase().normalize('NFKD').replace(/[̀-ͯ'’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const typed = await askText({
+      title: 'Tour address',
+      body: `Visitors open this project at ${projectToursHref(now, undefined, true)}. Change the last part: the old address keeps working and sends them to the new one.`,
+      label: 'Address', value: now === project.id && fromName ? fromName : now, action: 'Change address'
+    });
+    if (typed == null || typed === now) return;
+    try {
+      const p = await setPropertyAddress(project.id, typed);
+      toast(`Tours now open at /${p?.address ?? p?.id ?? typed}.`);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not change the address. Try again.');
+    }
+  };
+
   const status = project.status ?? 'in-progress';
   const setStatus = async (next: ProjectStatus) => {
     setMenu(false);
@@ -325,6 +348,7 @@ function ProjectCard({ project, current, me, onChanged, pic }: { project: Proper
           {menu && (
             <div className="pl-menu-list" role="menu">
               <button role="menuitem" onClick={() => { setMenu(false); setError(''); setDraft(project.title); setRenaming(true); }}>Rename</button>
+              <button role="menuitem" onClick={changeAddress}>Tour address…</button>
               <button role="menuitem" onClick={() => { setMenu(false); setSharing(true); }}>Share…</button>
               <button role="menuitem" onClick={() => { setMenu(false); setBranding(true); }}>Branding…</button>
               {status === 'in-progress' && <button role="menuitem" onClick={() => setStatus('delivered')}>Mark delivered</button>}

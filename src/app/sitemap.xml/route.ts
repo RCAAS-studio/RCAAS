@@ -1,4 +1,4 @@
-import { SERVER_API_URL, type GalleryItem } from '../../lib/api';
+import { SERVER_API_URL, type GalleryProject } from '../../lib/api';
 import { HOSTS, TOURS_HOST, projectToursHref, siteHref } from '../../lib/hosts';
 import { SITE_URL } from '../../lib/shareMeta';
 import { pageMeta } from '../../features/marketing/meta';
@@ -50,21 +50,17 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export async function GET() {
   // The Pages export has no /s/ or /t/ routes (the workflow removes them), so it lists only the marketing pages,
   // even when an API happens to be reachable while it is built.
-  const [sites, spaces] = process.env.NEXT_OUTPUT_EXPORT === '1' ? [[], []] : await Promise.all([
+  const [sites, projects] = process.env.NEXT_OUTPUT_EXPORT === '1' ? [[], []] : await Promise.all([
     get<{ id: string; publishedAt: string | null }>('/api/sites'),
-    get<GalleryItem>('/api/gallery')
+    get<GalleryProject>('/api/gallery/projects')
   ]);
-  const hubs = new Map<string, string>();
-  for (const s of spaces) {
-    if (!s.propertyId) continue;
-    const prev = hubs.get(s.propertyId);
-    if (!prev || s.publishedAt > prev) hubs.set(s.propertyId, s.publishedAt);
-  }
+  // each project's page under its current tour address (an old one only redirects)
+  const hubs = projects.filter((p) => !p.single).map((p) => [p.address ?? p.id, p.updatedAt || null] as const);
   const urls: { loc: string; lastmod?: string | null; priority: number }[] = [
     ...PAGES.map((p) => ({ loc: `${SITE_URL}${p === '/' ? '' : p}${TRAIL}`, lastmod: PAGES_MODIFIED, priority: p === '/' ? 1 : 0.7 })),
     ...(TOURS_HOST ? [{ loc: `${HOSTS.tours!.origin}/`, lastmod: null, priority: 0.8 }] : []),
     ...sites.map((s) => ({ loc: siteHref(s.id, '', true), lastmod: s.publishedAt, priority: 0.8 })),
-    ...[...hubs].map(([id, d]) => ({ loc: projectToursHref(id, undefined, true), lastmod: d, priority: 0.6 }))
+    ...hubs.map(([id, d]) => ({ loc: projectToursHref(id, undefined, true), lastmod: d, priority: 0.6 }))
   ];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

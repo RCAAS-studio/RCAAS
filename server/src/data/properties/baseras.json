@@ -11,7 +11,7 @@
   "features": {
     "enquiries": true,
     "reservations": true,
-    "website": true,
+    "website": false,
     "report": true,
     "activity": true
   },
