@@ -4,7 +4,7 @@
  * gizmo drag is one step), a snapshot of what the studio edits in the open
  * space — hotspots, collision boxes, camera tracks, the model's placement, the start view,
  * Book now — goes on its undo stack. Undo puts the one before back into the
- * stores; nothing is saved until "Save space", as with any other edit.
+ * stores; it saves like any other edit (autosave, or "Save space").
  * Per space, up to 100 steps, for as long as the tab is open.
  */
 import { bookingFor, collidersFor, docLoaded, hotspotsFor, sceneDocFor, setBookingOutright, setColliders, setHotspots, subscribeDoc, subscribeDraftReset, setLook, DEFAULT_LOOK, setUnitScale } from '../scene/sceneDoc';

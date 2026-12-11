@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SCENE_BY_ID } from "../../scene/scenes";
 import { loadTracks } from "../../scene/viewpoints";
 import { saveDraft, updateDestinationDraft } from "../draftActions";
 import { DraftRecovery } from "../DraftRecovery";
-import { hotspotsFor, sceneDocFor, hasUnsavedChanges, setHotspots, copyHotspotId } from "../../scene/sceneDoc";
+import { hotspotsFor, sceneDocFor, hasUnsavedChanges, setHotspots, copyHotspotId, docLoaded } from "../../scene/sceneDoc";
 import { ApiError } from "../../../lib/api";
 import { HotspotIcon } from "../../hotspots/HotspotIcon";
 
@@ -93,12 +93,16 @@ export function CopyToSpaces({ sceneId, propertyId, onClose }: { sceneId: string
   );
 }
 
-/** Explicitly saves the open draft through the signed-in Studio session. */
+/** Saves the open space's draft by itself once it has been still for 2–4 s (autosave,
+ *  2026-12-11), and on a click. Drafts are private: visitors see only what's published
+ *  (rule 3), so this never changes a live tour. A conflict stops it until it's resolved;
+ *  a failed save waits for the next change or a click instead of retrying in a loop. */
 export function SaveToServerButton({ sceneId }: { sceneId: string }) {
   const [status, setStatus] = useState<'idle' | 'saving' | 'error'>('idle');
   const [message, setMessage] = useState('');
   const [conflict, setConflict] = useState(false);
   const [lastSaved, setLastSaved] = useState<{ at: Date; summary: string } | null>(null);
+  const saving = useRef(false);
   const dirty = hasUnsavedChanges(sceneId);
 
   useEffect(() => { setLastSaved(null); setStatus('idle'); }, [sceneId]);
@@ -108,35 +112,56 @@ export function SaveToServerButton({ sceneId }: { sceneId: string }) {
     return () => clearTimeout(t);
   }, [lastSaved]);
 
-  const save = async () => {
+  const save = async (auto = false) => {
+    saving.current = true;
     setStatus('saving'); setConflict(false);
     try {
       // Read the saved doc first: saving blind would overwrite fields the
       // studio doesn't edit (uploaded variants, transform, status).
       const sent = await saveDraft(sceneId);
       const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
-      setLastSaved({
+      if (!auto) setLastSaved({
         at: new Date(),
         summary: `"${sent.title}": ${n(sent.tracks.length, 'camera track')}, ${n(sent.hotspots.length, 'hotspot')}, ${n(sent.colliders?.length ?? 0, 'collision box').replace(/xs$/, 'xes')}, start view, name`
       });
       setStatus('idle');
+      return true;
     } catch (err) {
       setConflict(err instanceof ApiError && err.status === 409);
       setStatus('error');
       setMessage(err instanceof Error ? err.message : 'Save failed.');
-    }
+      return false;
+    } finally { saving.current = false; }
   };
+
+  useEffect(() => {
+    if (conflict) return;
+    let last = '';
+    let failed = '';
+    const t = setInterval(() => {
+      if (saving.current || !docLoaded(sceneId) || !hasUnsavedChanges(sceneId)) { last = ''; return; }
+      const now = JSON.stringify(sceneDocFor(sceneId));
+      if (now !== last) { last = now; return; } // still changing (a drag, typing): wait for it to settle
+      if (now !== failed) void save(true).then((ok) => { failed = ok ? '' : now; });
+    }, 2000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- save reads only sceneId and refs
+  }, [sceneId, conflict]);
+  // Switching to another space: save this one now rather than leave its edits in the tab.
+  useEffect(() => () => {
+    if (docLoaded(sceneId) && hasUnsavedChanges(sceneId)) saveDraft(sceneId).catch(() => {});
+  }, [sceneId]);
 
   return (
     <div className="ed2-save">
       <span
         className={`ed2-save-state ${dirty ? 'is-dirty' : 'is-clean'}`}
-        title="Saves only the space that's open. Other spaces keep their changes until you open and save them."
+        title="Saves itself a few seconds after you stop changing things (the draft only: Publish puts it live). Save space saves at once."
       >
         <span className="ed2-save-dot" aria-hidden />
-        {dirty ? 'Unsaved changes' : 'All changes saved'}
+        {status === 'saving' ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}
       </span>
-      <button className="ed2-savebtn" onClick={save} disabled={status === 'saving' || !dirty}>
+      <button className="ed2-savebtn" onClick={() => save()} disabled={status === 'saving' || !dirty}>
         {status === 'saving' ? 'Saving…' : 'Save space'}
       </button>
       {(lastSaved || status === 'error') && (

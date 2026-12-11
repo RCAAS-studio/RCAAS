@@ -13,10 +13,22 @@ const DIR = path.join(DATA_DIR, 'activity');
 const fileFor = (propertyId) =>
   path.join(DIR, `${typeof propertyId === 'string' && /^[a-z0-9-]+$/.test(propertyId) ? propertyId : '_unfiled'}.jsonl`);
 
+/** Saves come every few seconds since the studio autosaves (2026-12-11): the same person
+ *  saving the same thing again within 10 minutes is one line, not hundreds. */
+const QUIET = new Set(['saved changes', 'saved the website']);
+const QUIET_MS = 10 * 60 * 1000;
+const lastQuiet = new Map(); // ponytail: per process (a restart logs one more line); entries are never dropped, a few per project and person
+
 /** `req.session` names who; the legacy shared-password session has no account. */
 export async function record(req, propertyId, action, target, detail) {
   const s = req.session;
   const who = s?.sub ? { id: s.sub, name: s.name } : { id: null, name: s?.name || 'Shared team password' }; // a named client, from a review link
+  if (QUIET.has(action)) {
+    const key = JSON.stringify([fileFor(propertyId), who.id ?? who.name, action, target]);
+    const now = Date.now();
+    if (now - (lastQuiet.get(key) ?? 0) < QUIET_MS) return;
+    lastQuiet.set(key, now);
+  }
   const entry = { at: new Date().toISOString(), who, action, target, ...(detail ? { detail } : {}) };
   try {
     await fs.mkdir(DIR, { recursive: true });

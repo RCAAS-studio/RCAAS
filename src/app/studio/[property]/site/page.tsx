@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useEffect, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
   assetPathUrl, cancelSiteSchedule, setProjectTheme, getProperty, getSiteDraft, publishSite, saveSiteDraft,
@@ -109,6 +109,26 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  // Autosave (2026-12-11): the draft saves itself 2.5 s after the last change. It stays private
+  // until Publish. Saves go one at a time (each carries the revision the last one got), and a
+  // save that finishes after more typing leaves the page unsaved, so the newer words save next.
+  // The local copy is kept, not the server's: it trims, and would eat a space typed before a pause.
+  const edits = useRef(0);
+  useEffect(() => { edits.current++; }, [doc]);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const saveDoc = useCallback(async (sent: SiteDoc) => {
+    const n = edits.current;
+    const run = queue.current.catch(() => {}).then(() => saveSiteDraft(id, sent));
+    queue.current = run;
+    await run;
+    if (edits.current === n) setDirty(false);
+  }, [id]);
+  useEffect(() => {
+    if (!dirty || busy || !doc) return; // a failed save waits for the next change or a click
+    const t = setTimeout(() => saveDoc(doc).then(() => { setError(''); setNote('Saved. Publish to put it live.'); }, (e: Error) => setError(e.message)), 2500);
+    return () => clearTimeout(t);
+  }, [doc, dirty, busy, saveDoc]);
+
   if (!ok) return <div className="ed2-boot">Opening the studio…</div>;
   if (error && !doc) return <div className="ed2-boot">{error}</div>;
   if (!doc) return <div className="ed2-boot">Loading the website…</div>;
@@ -117,9 +137,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
   const save = async () => {
     setBusy('saving'); setError('');
     try {
-      const r = await saveSiteDraft(id, doc);
-      if (r) setDoc(r.draft);
-      setDirty(false);
+      await saveDoc(doc);
       setNote('Saved. Publish to put it live.');
     } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
   };
@@ -133,9 +151,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
   const publish = async () => {
     setBusy('publishing'); setError('');
     try {
-      const r = await saveSiteDraft(id, doc);
-      if (r) setDoc(r.draft);
-      setDirty(false);
+      await saveDoc(doc);
       const p = await publishSite(id);
       if (p) setPublishedAt(p.publishedAt);
       setNote('Published.');
@@ -147,9 +163,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
     if (!when || !(at.getTime() > Date.now())) return setError('Pick a time in the future.');
     setBusy('publishing'); setError('');
     try {
-      const r = await saveSiteDraft(id, doc);
-      if (r) setDoc(r.draft);
-      setDirty(false);
+      await saveDoc(doc);
       const s = await scheduleSite(id, at.toISOString());
       if (s) setScheduledAt(s.scheduledAt);
       setScheduling(false);
@@ -194,7 +208,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
         </div>
         <span className="se-state" role="status">
           {error ? <span className="se-err">{error}</span>
-            : dirty ? 'Unsaved changes'
+            : dirty ? 'Saving…'
               : note || (publishedAt ? `Live since ${new Date(publishedAt).toLocaleString()}` : 'Not published yet')}
         </span>
         <button onClick={save} disabled={!!busy || !dirty}>{busy === 'saving' ? 'Saving…' : 'Save'}</button>

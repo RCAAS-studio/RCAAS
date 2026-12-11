@@ -65,6 +65,25 @@ test('edits made while a save is in flight remain dirty, including nested hotspo
   assert.equal(doc.hasUnsavedChanges(id), true);
 });
 
+test('saves of one space wait for each other, so autosave beside Publish never conflicts with itself', async t => {
+  const id = 'queued-saves';
+  await fixture(t, id);
+  doc.updateHotspot(id, 'welcome', { label: 'Autosaved' });
+  const seen = [];
+  let finish;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const n = seen.push(options.headers['X-Expected-Revision']);
+    if (n === 1) return new Promise(done => { finish = () => done(new Response('{}', { headers: { 'X-Draft-Revision': 'after-first' } })); });
+    return new Response('{}', { headers: { 'X-Draft-Revision': 'after-second' } });
+  });
+  const first = actions.saveDraft(id);
+  const second = actions.saveDraft(id);
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(seen.length, 1, 'the second save waits for the first');
+  finish(); await first; await second;
+  assert.deepEqual(seen, ['original', 'after-first'], 'and carries the revision the first one got');
+});
+
 test('conflicts retain a downloadable local draft; failed reload preserves it and successful reload resets history', async t => {
   const id = 'conflict-recovery';
   const original = await fixture(t, id);

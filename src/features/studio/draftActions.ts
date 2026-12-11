@@ -9,7 +9,16 @@ export async function updateDestinationDraft(sceneId: string, change: () => void
   return saveDraft(sceneId);
 }
 
-export async function saveDraft(sceneId: string) {
+/** One save at a time per space: two at once carry the same revision, and the second
+ *  would read as a conflict (autosave beside Publish or a click on Save, 2026-12-11). */
+const queue: Record<string, Promise<unknown>> = {};
+export function saveDraft(sceneId: string) {
+  const run = (queue[sceneId] ?? Promise.resolve()).catch(() => {}).then(() => sendDraft(sceneId));
+  queue[sceneId] = run;
+  return run;
+}
+
+async function sendDraft(sceneId: string) {
   if (!docLoaded(sceneId)) await loadSceneDoc(sceneId, 'draft', { strict: true });
   // Store setters mutate arrays/objects. Freeze the payload in time so edits
   // made while fetch is pending cannot be incorrectly marked saved.

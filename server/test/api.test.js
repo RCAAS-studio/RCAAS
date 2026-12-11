@@ -598,6 +598,7 @@ test('a project keeps a log of who did what, readable by those who can see it', 
   const pid = (await api('POST', '/api/properties', { title: 'Logged Hotel' })).json.id;
   await api('PUT', '/api/scenes/logged-room', sceneDoc('logged-room', { propertyId: pid, title: 'Logged room' }));
   await api('PUT', '/api/scenes/logged-room', sceneDoc('logged-room', { propertyId: pid, title: 'Logged room' }));
+  await api('PUT', '/api/scenes/logged-room', sceneDoc('logged-room', { propertyId: pid, title: 'Logged room' })); // autosave again: still one line
   await api('PATCH', `/api/properties/${pid}`, { title: 'Logged Hotel & Spa' });
 
   const log = await api('GET', `/api/properties/${pid}/activity`);
