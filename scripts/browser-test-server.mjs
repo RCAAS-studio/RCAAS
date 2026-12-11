@@ -17,7 +17,9 @@ mkdirSync(fixture, { recursive: true });
 cpSync(path.join(root, 'test/browser/fixtures/StudioFixture.tsx'), path.join(fixture, 'page.tsx'));
 const viewerFixture = path.join(scratch, 'src/app/browser-fixtures/viewer');
 mkdirSync(viewerFixture, { recursive: true });
-cpSync(path.join(root, 'test/browser/fixtures/ViewerFixture.tsx'), path.join(viewerFixture, 'page.tsx'));
+cpSync(path.join(root, 'test/browser/fixtures/ViewerFixture.tsx'), path.join(viewerFixture, 'ViewerFixture.tsx'));
+// Client only, as the real tour and studio load the scene: the XGRIDS SDK reads `window` when imported.
+writeFileSync(path.join(viewerFixture, 'page.tsx'), "'use client';\nimport dynamic from 'next/dynamic';\nexport default dynamic(() => import('./ViewerFixture'), { ssr: false });\n");
 writeFileSync(path.join(qa, 'browser-fixture-location.txt'), scratch);
 
 const child = spawn(process.execPath, [path.join(root, 'node_modules/next/dist/bin/next'), 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', '3471'], {
