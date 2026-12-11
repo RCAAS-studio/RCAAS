@@ -555,3 +555,22 @@ test('a case study goes public only with its location and date, and no placehold
   for (const key of ['location', 'date']) assert.equal(isCaseStudyPublished({ ...study, [key]: null }), false, `no ${key}`);
   assert.equal(isCaseStudyPublished({ ...study, embedUrl: null }), true, 'a 3D link is optional');
 });
+
+test('a demo card shows the real tour once its project is live, else the canvas demo', async () => {
+  const { realTourFor } = await import('../src/features/marketing/lib/realTours.ts');
+  const space = (id, pending = false) => ({ id, title: id, thumb: `/api/gallery/${id}/thumb.jpg`, format: 'lcc2', pending });
+  const project = (id, spaces, extra = {}) => ({ id, title: id, line: null, kind: 'hotel', status: null, cover: null, formats: {}, updatedAt: '', spaces, ...extra });
+  const list = [
+    project('baseras', [space('baseras-lobby', true), space('baseras-hall')]),
+    project('nepathya-campus', [space('nepathya-gate', true)]),
+    project('madan-lab', [space('madan-lab')], { single: true }),
+    project('school-1', [space('school-1-gate')], { address: 'chilancho-stupa' })
+  ];
+  const basera = realTourFor(list, 'basera');
+  assert.equal(basera?.space, 'baseras-hall', 'its first space whose scan is on the server');
+  assert.match(basera?.poster ?? '', /\/api\/gallery\/baseras-hall\/thumb\.jpg$/);
+  assert.equal(realTourFor(list, 'chilancho')?.space, 'school-1-gate', 'matched by its tour address too');
+  assert.equal(realTourFor(list, 'nepathya'), null, 'no scan on the server yet: the demo');
+  assert.equal(realTourFor(list, 'madan'), null, 'a lone space is no project');
+  assert.equal(realTourFor(null, 'basera'), null, 'no API: the demo');
+});

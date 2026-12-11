@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { IMG, srcSetFor } from '../data/images';
 import { startCanvasLoop } from '../lib/canvasLoop';
+import type { GalleryProject } from '../../../lib/api';
+import { tourHref } from '../../../lib/hosts';
+import { loadRealTours, realTourFor } from '../lib/realTours';
 
 interface SplatEmbedProps {
   initialDemo?: 'chilancho' | 'basera' | 'nepathya' | 'madan';
@@ -92,6 +95,14 @@ export const SplatEmbed: React.FC<SplatEmbedProps> = ({ initialDemo = 'chilancho
   const facadeCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const activeSpace = DEMO_SPACES.find((s) => s.id === activeSpaceId) || DEMO_SPACES[0];
+  const [tours, setTours] = useState<GalleryProject[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadRealTours().then((list) => live && setTours(list));
+    return () => { live = false; };
+  }, []);
+  const real = realTourFor(tours, activeSpaceId);
+  const poster = real?.poster ?? activeSpace.poster;
 
   // Motion & Locomotion State Refs
   const motionRef = useRef({
@@ -565,7 +576,7 @@ export const SplatEmbed: React.FC<SplatEmbedProps> = ({ initialDemo = 'chilancho
         /* Facade Mode with Active Kinetic Scanner */
         <div className="relative h-full w-full">
           <img
-            src={activeSpace.poster} srcSet={srcSetFor(activeSpace.poster)}
+            src={poster} srcSet={srcSetFor(poster)}
             alt={`Preview of the interactive 3D model of ${activeSpace.name}`}
             className="h-full w-full object-cover transition-transform duration-700 hover:scale-105"
             loading="lazy"
@@ -593,7 +604,7 @@ export const SplatEmbed: React.FC<SplatEmbedProps> = ({ initialDemo = 'chilancho
 
             <div className="mt-3 flex items-center gap-2 text-xs text-zinc-300 font-mono">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Illustrative canvas demo · No app needed</span>
+              <span>{real ? 'Live 3D tour' : 'Illustrative canvas demo'} · No app needed</span>
             </div>
 
             <button
@@ -626,6 +637,15 @@ export const SplatEmbed: React.FC<SplatEmbedProps> = ({ initialDemo = 'chilancho
             </div>
           </div>
         </div>
+      ) : real ? (
+        /* The real published tour (its own controls; TourClient lets our own site frame it) */
+        <iframe
+          src={tourHref(real.space)}
+          title={`3D tour of ${real.title}`}
+          className="h-full w-full border-0"
+          allow="fullscreen; xr-spatial-tracking"
+          allowFullScreen
+        />
       ) : (
         /* Live Interactive 3D Canvas Walkthrough Mode */
         <div className="relative h-full w-full select-none">

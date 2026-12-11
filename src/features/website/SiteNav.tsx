@@ -8,6 +8,7 @@ import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Variants } from 'framer-motion';
 import { Icon } from '../../components/ui/Icon';
+import { studioAssetContext } from '../../lib/api';
 
 type Reach = { call?: string; whatsapp?: string };
 
@@ -117,7 +118,7 @@ export function SiteNav({ name, logo, base = '', chapters, cta, reach }: {
           <span className="wsn-menu-word">{menu ? 'Close' : 'Menu'}</span>
         </button>
         <a className="wsn-brand" href={base || '#top'} onClick={() => setMenu(false)}>
-          {logo && <Image src={logo} alt="" width={200} height={72} sizes="120px" className="wsn-logo" />}
+          {logo && <Image src={logo} alt="" width={200} height={72} sizes="120px" className="wsn-logo" unoptimized={studioAssetContext()} />}
           <span className="wsn-word">{name}</span>
         </a>
         <div className="wsn-actions">

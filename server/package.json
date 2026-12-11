@@ -16,7 +16,8 @@
     "assets:mirror": "node scripts/mirror-assets.js",
     "make-admin": "node scripts/make-admin.js",
     "db:import-users": "node scripts/import-users.js",
-    "seed:sample": "node scripts/seed-sample-site.mjs"
+    "seed:sample": "node scripts/seed-sample-site.mjs",
+    "seed:basera": "node scripts/seed-basera-site.mjs"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

@@ -72,7 +72,8 @@ const nextConfig: NextConfig = {
       `connect-src 'self' blob: data: ${api}${dev ? ' ws: wss:' : ''}`,
       `media-src 'self' blob: data: ${api}`,
       "worker-src 'self' blob:",
-      "frame-src 'self' https://www.google.com https://lcc-viewer.xgrids.com",
+      // the tours host too: the marketing demo cards frame live tours (SplatEmbed)
+      `frame-src 'self' https://www.google.com https://lcc-viewer.xgrids.com${process.env.NEXT_PUBLIC_TOURS_URL ? ` ${new URL(process.env.NEXT_PUBLIC_TOURS_URL).origin}` : ''}`,
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self' mailto:"

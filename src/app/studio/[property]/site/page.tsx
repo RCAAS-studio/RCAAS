@@ -3,7 +3,7 @@
 import { use, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
-  API_BASE_URL, cancelSiteSchedule, setProjectTheme, getProperty, getSiteDraft, publishSite, saveSiteDraft,
+  assetPathUrl, cancelSiteSchedule, setProjectTheme, getProperty, getSiteDraft, publishSite, saveSiteDraft,
   scheduleSite, uploadSiteImage,
   type DiningPlace, type EventHall, type SiteBooking, type SiteDoc, type SiteEvents, type SiteMenu, type SiteSpace, type SiteStays, type SiteStyle, type SiteTable, type StayRoom
 } from '../../../../lib/api';
@@ -15,7 +15,9 @@ import { StudioAccount } from '../../../../features/studio/StudioAccount';
 import '../../../../features/studio/editor.css';
 import './site-editor.css';
 
-const asset = (p: string) => `${API_BASE_URL}/api/assets/${p}`;
+// Same-origin in the studio, so a draft photo (private until the website is published) goes with the
+// sign-in; and not through the image optimiser, which fetches without it (as SiteView does).
+const asset = assetPathUrl;
 /** The website's five designs (website.css [data-style]), all black and white (2026-10-07):
  *  key, name, what it is, paper, ink, how its headings look in the swatch. */
 const LOOKS: [SiteStyle, string, string, string, string, React.CSSProperties][] = [
@@ -394,7 +396,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
             {doc.gallery.map((g, i) => (
               <figure key={g}>
                 {/* a resized preview: the upload itself may be a 25 MB original */}
-                <Image src={asset(g)} alt="" width={300} height={300} sizes="160px" />
+                <Image src={asset(g)} alt="" width={300} height={300} sizes="160px" unoptimized />
                 <button aria-label="Remove photo" onClick={() => change({ gallery: doc.gallery.filter((_, j) => j !== i) })}>✕</button>
               </figure>
             ))}
@@ -1029,7 +1031,7 @@ function Photo({ project, value, onChange, onError, label = 'Upload a photo…',
   return (
     <div className="se-photo">
       {/* a resized preview: the upload itself may be a 25 MB original */}
-      {value && <Image src={asset(value)} alt="" width={1200} height={900} sizes={wide ? "(max-width: 900px) 100vw, 840px" : "220px"} />}
+      {value && <Image src={asset(value)} alt="" width={1200} height={900} unoptimized sizes={wide ? "(max-width: 900px) 100vw, 840px" : "220px"} />}
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden multiple={multiple}
         onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
       <button onClick={() => input.current?.click()} disabled={sending}>{sending ? 'Uploading…' : value ? 'Replace photo…' : label}</button>

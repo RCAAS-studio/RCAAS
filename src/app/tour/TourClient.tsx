@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { galleryHref } from '../../lib/hosts';
+import { SITE_URL } from '../../lib/shareMeta';
 import { useEffect, useState } from 'react';
 import { checkEmbed, getGallery, getProjectTheme } from '../../lib/api';
 import { applyTheme } from '../../lib/uiConfig';
@@ -63,7 +64,9 @@ export default function TourClient() {
         if (framed) {
           try { from = location.ancestorOrigins?.[0] ?? (document.referrer ? new URL(document.referrer).origin : ''); } catch { from = ''; }
         }
-        const r = want ? await checkEmbed(want, q.get('key') ?? '', from) : null;
+        // Our own pages (the marketing site's demo cards) frame published tours without a key.
+        const own = framed && !!from && [location.origin, new URL(SITE_URL).origin].includes(from);
+        const r = own ? { ok: true } : want ? await checkEmbed(want, q.get('key') ?? '', from) : null;
         if (!r?.ok) return setGate({ kind: 'blocked', reason: r?.reason ?? 'key', space: want ?? '' });
       }
       const list = await getGallery();
