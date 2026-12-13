@@ -2,7 +2,7 @@
 
 import { useEscape } from '../../hooks/useEscape';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { filesFromDataTransfer, filesFromFileList, isVideo360File, uploadVariant, uploadVideo360 } from './upload';
+import { filesFromDataTransfer, filesFromFileList, isVideo360File, listed, uploadVariant, uploadVideo360 } from './upload';
 import { saveScene, getScenes, getSession, login } from '../../lib/api';
 import { blankSceneDoc } from '../scene/sceneDoc';
 import { hydrateScenes, SCENE_BY_ID } from '../scene/scenes';
@@ -60,6 +60,13 @@ export function ModelNote({ result }: { result: UploadResult }) {
       )}
     </>
   );
+}
+
+/** Files left out because they couldn't be stored (empty, a name not allowed) and the scan works without. */
+export function SkippedNote({ result }: { result: UploadResult }) {
+  const s = result.skipped ?? [];
+  if (!s.length) return null;
+  return <span className="up-miss">Left out, the scan works without {s.length === 1 ? 'it' : 'them'}: {listed(s)}.<br /></span>;
 }
 
 const VARIANT_COPY: Record<VariantTier, { label: string; hint: string }> = {
@@ -353,6 +360,7 @@ export function VariantSlot({ tier, state, onFiles, off = false }: {
             <>{(state.result.splatCount / 1e6).toFixed(1)}M splats<br /></>
           )}
           {state.result.converted && <><ModelNote result={state.result} /><br /></>}
+          <SkippedNote result={state.result} />
           {formatBytes(state.result.bytes)} · {state.result.fileCount} file{state.result.fileCount === 1 ? '' : 's'}
           {' — '}<button type="button" className="up-relink" onClick={() => folderInputRef.current?.click()}>replace</button>
         </p>

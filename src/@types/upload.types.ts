@@ -29,6 +29,8 @@ export interface UploadResult {
   format?: import('./scene.types').ModelFormat;
   /** glb only: a surface, or bare points (a point cloud). */
   kind?: 'mesh' | 'points';
+  /** Files left out because they couldn't be stored and the scan doesn't need them: "path (why)". */
+  skipped?: string[];
   /** Set when the studio converted a 3D model before upload (modelConvert.ts). */
   converted?: {
     /** Bytes picked, before conversion. */

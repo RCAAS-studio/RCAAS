@@ -12,7 +12,7 @@ import { BRAND_FONTS, fontChoices, fontFamily } from '../../lib/brandFonts';
 import type { BrandFont, ProjectInfo } from '../../@types/config.types';
 import { blankSceneDoc } from '../scene/sceneDoc';
 import { hydrateScenes } from '../scene/scenes';
-import { formatBytes, freeSceneId, slugify, ModelNote, PICK_ACCEPT, UpAxisSelect } from './Uploader';
+import { formatBytes, freeSceneId, slugify, ModelNote, PICK_ACCEPT, SkippedNote, UpAxisSelect } from './Uploader';
 import type { UpChoice } from './modelConvert';
 import type { StagedFile, UploadProgress, UploadResult } from '../../@types/upload.types';
 
@@ -383,6 +383,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                     <span className="np-drop-ic is-ok" aria-hidden>✓</span>
                     <p className="np-drop-title">{result.format === 'video360' ? '360 video uploaded' : result.format && result.format !== 'lcc2' ? 'Model uploaded' : 'Export uploaded'}</p>
                     <p className="np-drop-sub">
+                      <SkippedNote result={result} />
                       {result.splatCount !== null && <>{(result.splatCount / 1e6).toFixed(1)}M splats · </>}
                       {result.converted ? <><ModelNote result={result} />{' '}</> : <>{formatBytes(result.bytes)} · {result.fileCount} {result.fileCount === 1 ? 'file' : 'files'} ·{' '}</>}
                       <button className="np-link" onClick={() => (source === 'video360' ? videoRef : folderRef).current?.click()}>Replace</button>

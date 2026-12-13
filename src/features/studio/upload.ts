@@ -181,8 +181,11 @@ export async function uploadVariant(
   onProgress: (p: UploadProgress) => void,
   { up = 'auto', onStage = () => {}, project, hold = false }: { up?: UpChoice; onStage?: (stage: string) => void; project?: string | null; hold?: boolean } = {}
 ): Promise<UploadResult> {
+  const { keep, skipped } = leaveOut(files);
+  files = keep;
+  const said = skipped.length ? ` Left out: ${listed(skipped)}.` : '';
   const invalid = validateExport(files);
-  if (invalid) throw new Error(invalid);
+  if (invalid) throw new Error(invalid + said);
 
   // A 3D model (no LCC index, not a zip): convert it here, upload one .glb.
   const isZip = files.length === 1 && files[0].relPath.toLowerCase().endsWith('.zip');
@@ -199,8 +202,31 @@ export async function uploadVariant(
     };
   }
 
-  return sendFiles(files, onProgress, finalizeAsset, { project, hold });
+  try {
+    const result = await sendFiles(files, onProgress, finalizeAsset, { project, hold });
+    return { ...result, skipped: [...skipped, ...(result.skipped ?? [])] };
+  } catch (e) {
+    if (said && e instanceof Error) e.message += said; // a file the scan needed may be one of them
+    throw e;
+  }
 }
+
+/** A file the server can't take is left out rather than failing the upload: 0 bytes (Lixel Studio's
+ *  info/poses.json with no recorded path), or a name Windows or the bucket can't store (the server's
+ *  uploadPath rule, uploadPolicy.js). If the scan needs it, the server's export check says it's missing. */
+export function leaveOut(files: StagedFile[]): { keep: StagedFile[]; skipped: string[] } {
+  const skipped: string[] = [];
+  const keep = files.filter(({ relPath, file }) => {
+    const why = !file.size ? 'empty'
+      : relPath.split('/').some((p) => /[. ]$|[<>"|?*:\x00-\x1f]/.test(p) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p)) ? 'name not allowed'
+      : '';
+    if (why) skipped.push(`${relPath} (${why})`);
+    return !why;
+  });
+  return { keep, skipped };
+}
+
+export const listed = (names: string[]) => names.slice(0, 4).join(', ') + (names.length > 4 ? ` and ${names.length - 4} more` : '');
 
 /** Store an upload that was only checked (`hold`) in the project made for it: the New project
  *  dialog's first space. Its files go in that project's storage folder. Safe to call again. */
@@ -208,7 +234,7 @@ export async function storeInProject(held: UploadResult, project: string, onProc
   const finalize = held.format === 'video360' ? finalizeVideo360 : held.format === 'image360' ? finalizeImage360 : finalizeAsset;
   const stored = await finalize(held.assetId, { property: project, onProcessing });
   if (!stored) throw new Error('The server did not confirm the upload. Try again.');
-  return { ...held, ...stored };
+  return { ...held, ...stored, skipped: held.skipped }; // held's list has the studio's own too
 }
 
 /* Resume after a reload: each unfinished upload's id is kept in this browser

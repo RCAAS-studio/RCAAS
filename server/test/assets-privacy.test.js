@@ -92,6 +92,27 @@ function zip(files) {
   return Buffer.concat([...local, directory, end]);
 }
 
+test('an empty file the scan does not use is left out; an empty tile it needs is refused', async t => {
+  const f = await fixture(t, 'local'), owner = await f.signup('empty-file@example.test');
+  const finalizeZip = async (files) => {
+    const archive = zip(files);
+    const id = (await f.request('POST', '/api/assets', { files: [{ relPath: 'scan.zip', bytes: archive.length }] }, owner.cookie)).json.assetId;
+    assert.equal((await f.request('PUT', `/api/assets/${id}/files/chunk?relPath=scan.zip&offset=0`, archive, owner.cookie)).status, 200);
+    return { id, res: await f.request('POST', `/api/assets/${id}/finalize`, {}, owner.cookie) };
+  };
+  // Lixel Studio's info/poses.json, empty when no path was recorded
+  const ok = await finalizeZip([...scanFiles(), ['info/poses.json', Buffer.alloc(0)]]);
+  assert.equal(ok.res.status, 200, JSON.stringify(ok.res.json));
+  assert.equal(ok.res.json.fileCount, 4);
+  assert.deepEqual(ok.res.json.skipped, ['info/poses.json (empty)']);
+  assert.equal((await f.read(ok.id, 'scan.lcc2', owner.cookie)).status, 200);
+  assert.equal((await f.read(ok.id, 'info/poses.json', owner.cookie)).status, 404);
+
+  const broken = await finalizeZip(scanFiles().map(([name, body]) => [name, name === 'chunk.bin' ? Buffer.alloc(0) : body]));
+  assert.equal(broken.res.status, 400);
+  assert.match(broken.res.json.error, /missing or empty, starting with chunk\.bin/);
+});
+
 for (const driver of ['local', 's3']) test(`incomplete declared upload stays private, resumes and rejects extra bytes (${driver})`, async t => {
   const f = await fixture(t, driver), owner = await f.signup('resume@example.test');
   const files = scanFiles();

@@ -131,3 +131,33 @@ test('New project dialog: a held upload is only checked, then storeInProject fil
   assert.equal(stored.assetId, held.assetId);
   assert.equal(stored.meta, 'Lobby.lcc2');
 });
+
+test('a file the server cannot take is left out and listed, not a failed upload', async t => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  t.after(() => { delete globalThis.localStorage; });
+  t.mock.method(globalThis, 'setTimeout', (fn) => { fn(); return 0; });
+  const api = fakeApi(t);
+  const at = { lastModified: 1_700_000_300_000 };
+  const files = [
+    { relPath: 'Garden/Garden.lcc2', file: new File(['{}'], 'Garden.lcc2', at) },
+    { relPath: 'Garden/data/0.bin', file: new File([new Uint8Array(1998)], '0.bin', at) },
+    { relPath: 'Garden/info/poses.json', file: new File([], 'poses.json', at) }, // Lixel Studio, no path recorded
+    { relPath: 'Garden/notes?.txt', file: new File(['x'], 'notes?.txt', at) }
+  ];
+  const posted = [];
+  const fetchMock = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (options.method === 'POST' && String(url).endsWith('/api/assets')) posted.push(JSON.parse(options.body));
+    return fetchMock(url, options);
+  });
+  const held = await uploadVariant(files, () => {}, { hold: true });
+  assert.deepEqual(posted.at(-1).files.map((f) => f.relPath), ['Garden/Garden.lcc2', 'Garden/data/0.bin']);
+  const left = ['Garden/info/poses.json (empty)', 'Garden/notes?.txt (name not allowed)'];
+  assert.deepEqual(held.skipped, left);
+  assert.deepEqual((await storeInProject(held, 'mantra')).skipped, left, 'still listed once stored');
+
+  api.failFinalize(400); // the server's export check: the scan needed one of them
+  await assert.rejects(uploadVariant([files[0], { ...files[1], relPath: 'Garden/data/1.bin' }, files[2]], () => {}),
+    /Left out: Garden\/info\/poses\.json \(empty\)\./);
+});

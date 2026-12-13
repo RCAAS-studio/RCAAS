@@ -555,7 +555,7 @@ async function checkUpload(assetId, kind, owner) {
     return refuse(assetId, 'No .lcc2 index, .obj or .ply found in the upload. Pick the whole Lixel Studio export, or an OBJ/PLY model.');
   }
 
-  const staged = new Set(relPaths);
+  const sizes = (await stagedInventory(path.join(STAGING_DIR, assetId))).files;
   let chosen = null; // first candidate whose every referenced tile is present
   let closest = null; // else the least-broken one, for the error message
   for (const relPath of indexPaths) {
@@ -573,8 +573,9 @@ async function checkUpload(assetId, kind, owner) {
     let references;
     try { references = [...collectReferencedFiles(meta.root)]; } catch { continue; }
     if (!references.length || references.some(file => !safeRelPath(file))) continue;
+    // an empty tile is as good as missing
     const missing = references.filter(
-      (rel) => !staged.has(dir === '.' ? rel : `${dir}/${rel}`)
+      (rel) => !sizes.get(dir === '.' ? rel : `${dir}/${rel}`)
     );
     if (!missing.length) { chosen = { relPath, meta }; break; }
     if (!closest || missing.length < closest.missing.length) closest = { relPath, meta, missing };
@@ -583,12 +584,15 @@ async function checkUpload(assetId, kind, owner) {
   if (!chosen) {
     if (!closest) return refuse(assetId, `${indexPaths[0]} isn't readable JSON — the export looks corrupt.`);
     return refuse(assetId,
-      `This export is incomplete: ${closest.relPath} references ${closest.missing.length} file(s) that aren't ` +
-      `in it, starting with ${closest.missing.slice(0, 3).join(', ')}. Re-export it from Lixel Studio.`);
+      `This export is incomplete: ${closest.relPath} references ${closest.missing.length} file(s) that are ` +
+      `missing or empty, starting with ${closest.missing.slice(0, 3).join(', ')}. Re-export it from Lixel Studio.`);
   }
 
   const { relPath: metaRelPath, meta } = chosen;
-  const sizes = (await stagedInventory(path.join(STAGING_DIR, assetId))).files;
+  // Lixel Studio can leave a file the index doesn't use empty (info/poses.json with no recorded
+  // path): store the rest without it. Staging keeps it, so a retried finalize still matches the list.
+  const skipped = relPaths.filter((rel) => !sizes.get(rel)).map((rel) => `${rel} (empty)`);
+  relPaths = relPaths.filter((rel) => sizes.get(rel));
   return {
     relPaths,
     result: {
@@ -597,7 +601,8 @@ async function checkUpload(assetId, kind, owner) {
       fileCount: relPaths.length,
       meta: metaRelPath,
       splatCount: typeof meta.totalSplats === 'number' ? meta.totalSplats : null,
-      bbox: meta.root?.boundingBox ?? null
+      bbox: meta.root?.boundingBox ?? null,
+      skipped
     },
     // a floor plan from the export's own collision mesh; never fails the upload
     after: async () => ({ floorPlan: await buildFloorPlan(assetId, meta.name && meta.name !== 'XGrids Lcc2 Splats' ? meta.name : 'Floor plan').catch(() => null) })
