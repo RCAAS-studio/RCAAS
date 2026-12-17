@@ -45,6 +45,7 @@ async function send(path: string, options: RequestInit): Promise<Response> {
   try {
     return await fetch(`${FETCH_BASE}${path}`, options);
   } catch {
+    options.signal?.throwIfAborted();
     throw new Error(
       `Can't reach the API at ${FETCH_BASE || 'this site\'s /api'}. Start it with "cd server && npm run dev", ` +
       'and open the studio on the same host it allows (CLIENT_ORIGIN in server/.env).'
@@ -105,12 +106,34 @@ export const getScene = (id: string) => request<SceneDoc>(sceneKey(id), {}, scen
 /** The API's limit for one space's save (server routes/scenes.js SCENE_JSON_MAX). Checked here too:
  *  past ~4 MB the API refuses before reading, and IIS ARR then answers a bare 500 without its sentence. */
 export const SCENE_SAVE_MAX_BYTES = 16 * 1024 * 1024;
-export function saveScene(id: string, doc: SceneDoc, { createOnly = false }: { createOnly?: boolean } = {}) {
-  const body = JSON.stringify(doc);
-  if (new TextEncoder().encode(body).length > SCENE_SAVE_MAX_BYTES) {
-    return Promise.reject(new ApiError('This space is over 16 MB to save, almost always from its views’ pictures. Delete some camera tracks, or retake their pictures (they are smaller now), then save again.', 413));
+export async function saveScene(id: string, doc: SceneDoc, { createOnly = false }: { createOnly?: boolean } = {}) {
+  let payload = doc;
+  if (!createOnly && doc.tracks?.some((track) => track.thumb?.startsWith('data:image/'))) {
+    const uploaded = new Map<string, string>();
+    const tracks = [];
+    for (const track of doc.tracks) {
+      const image = track.thumb;
+      const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image ?? '');
+      if (!match) { tracks.push(track); continue; }
+      let thumb = uploaded.get(image!);
+      if (!thumb) {
+        const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
+        const result = await request<{ thumb: string }>(`${sceneKey(id)}/track-preview`, {
+          method: 'POST', headers: { 'Content-Type': match[1] }, body: bytes
+        });
+        if (!result?.thumb) throw new Error('The server did not confirm the preview upload.');
+        thumb = result.thumb;
+        uploaded.set(image!, thumb);
+      }
+      tracks.push({ ...track, thumb });
+    }
+    payload = { ...doc, tracks };
   }
-  return request(sceneKey(id), { method: 'PUT', body, ...(createOnly ? { headers: { 'If-None-Match': '*' } } : {}) }, sceneKey(id));
+  const body = JSON.stringify(payload);
+  if (new TextEncoder().encode(body).length > SCENE_SAVE_MAX_BYTES) {
+    throw new ApiError('This space is over 16 MB to save. Reduce the size of the scene data and try again.', 413);
+  }
+  return request<SceneDoc>(sceneKey(id), { method: 'PUT', body, ...(createOnly ? { headers: { 'If-None-Match': '*' } } : {}) }, sceneKey(id));
 }
 
 /* ---- properties (§5.1) — studio-only ---- */
@@ -706,9 +729,10 @@ export const createAsset = (files?: { relPath: string; bytes: number }[], proper
 
 /** Reports bytes already staged for `relPath` — 0 for a fresh file, more if
  *  resuming a dropped connection. Never throws on a not-yet-started file. */
-export const initAssetFile = (assetId: string, relPath: string) =>
+export const initAssetFile = (assetId: string, relPath: string, signal?: AbortSignal) =>
   request<{ relPath: string; bytesReceived: number }>(`/api/assets/${assetId}/files`, {
     method: 'POST',
+    signal,
     body: JSON.stringify({ relPath })
   });
 
@@ -719,18 +743,21 @@ export async function uploadAssetChunk(
   assetId: string,
   relPath: string,
   offset: number,
-  chunk: Blob
+  chunk: Blob,
+  signal?: AbortSignal
 ): Promise<{ ok: boolean; bytesReceived: number }> {
   const path = `/api/assets/${encodeURIComponent(assetId)}/files/chunk?relPath=${encodeURIComponent(relPath)}&offset=${offset}`;
-  const options = { method: 'PUT', credentials: 'include' as const, headers: { 'Content-Type': 'application/octet-stream' }, body: chunk };
+  const options = { method: 'PUT', credentials: 'include' as const, headers: { 'Content-Type': 'application/octet-stream' }, body: chunk, signal };
   for (let attempt = 0; ; attempt++) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, 200 * 2 ** (attempt - 1)));
+    signal?.throwIfAborted();
     let res: Response;
     try {
       // Resend the identical offset and bytes. If the first request arrived but
       // its response was lost, the server returns 409 with the current offset.
       res = await send(path, options);
     } catch (error) {
+      signal?.throwIfAborted();
       if (attempt < 3) continue;
       throw error;
     }
@@ -762,26 +789,32 @@ export interface FinishOptions {
   property?: string;
   /** Called while the server stores the files (after the bytes are all sent). */
   onProcessing?: () => void;
+  signal?: AbortSignal;
 }
+
+export const getUploadStatus = (assetId: string, signal?: AbortSignal) =>
+  request<FinalizeView<unknown>>(`/api/assets/${encodeURIComponent(assetId)}/finalize`, { signal });
 
 /**
  * Finalize runs on the server in the background (a large scan's copy to storage can outlast a
  * proxy's timeout): start it, then ask how it's going until it's done. A failed job throws an
  * ApiError with its own status (4xx: the upload is refused; 5xx: finishing again can retry).
  */
-async function finishUpload<T>(assetId: string, kind: '' | 'audio' | 'video360' | 'image360', { onProcessing, ...body }: FinishOptions = {}): Promise<T | null> {
+async function finishUpload<T>(assetId: string, kind: '' | 'audio' | 'video360' | 'image360', { onProcessing, signal, ...body }: FinishOptions = {}): Promise<T | null> {
   const url = `/api/assets/${encodeURIComponent(assetId)}/finalize`;
-  let view = await request<FinalizeView<T>>(`${url}?async=1${kind ? `&kind=${kind}` : ''}`, { method: 'POST', body: JSON.stringify(body) });
+  let view = await request<FinalizeView<T>>(`${url}?async=1${kind ? `&kind=${kind}` : ''}`, { method: 'POST', signal, body: JSON.stringify(body) });
   // an API from before background finalize answers with the result itself
   if (view && !('status' in view)) return view as unknown as T;
   for (let wait = 500, misses = 0; view?.status === 'processing';) {
     onProcessing?.();
     await new Promise((r) => setTimeout(r, wait));
+    signal?.throwIfAborted();
     try {
-      view = await request<FinalizeView<T>>(url);
+      view = await request<FinalizeView<T>>(url, { signal });
       misses = 0;
       wait = Math.min(wait * 1.5, 4000);
     } catch (e) {
+      signal?.throwIfAborted();
       if (++misses >= 5) throw e; // a few network blips while it works are fine
     }
   }

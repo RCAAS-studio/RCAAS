@@ -9,6 +9,7 @@ import { SceneTree } from '@/features/studio/editor/SceneTree';
 import { HotspotInspector } from '@/features/studio/editor/HotspotInspector';
 import { ColliderInspector } from '@/features/studio/editor/ColliderInspector';
 import { TrackInspector } from '@/features/studio/editor/TrackInspector';
+import { NewProjectDialog } from '@/features/studio/NewProjectDialog';
 import type { EditorApi, ViewerState } from '@/@types/app.types';
 import type { Hotspot } from '@/@types/hotspot.types';
 import type { Viewpoint } from '@/@types/viewpoint.types';
@@ -18,6 +19,7 @@ import '@/features/studio/editor.css';
 /** Copied into an isolated checkout by browser-test-server; never a real app route. */
 export default function StudioFixture() {
   const [ready, setReady] = useState(false);
+  const [newProject, setNewProject] = useState(false);
   const [error, setError] = useState('');
   const [height, setHeight] = useState(1.5);
   const [mode, setMode] = useState('walk');
@@ -26,6 +28,8 @@ export default function StudioFixture() {
   return <main className="ed2" style={{ height: '100dvh', overflow: 'auto', padding: 24 }}>
     <div style={{ width: 'min(100%, 420px)' }}>
       <h1>Studio control fixture</h1>
+      <button onClick={() => setNewProject(true)}>Open new project</button>
+      {newProject && <NewProjectDialog onClose={() => setNewProject(false)} />}
       {error && <p role="alert">{error}</p>}
       {ready ? <p data-testid="fixture-ready">Draft loaded</p> : <p>Loading fixture</p>}
       <Slider label="Eye level" unit="m" value={height} min={0.5} max={3} typedMax={6} step={0.1} onChange={setHeight} />

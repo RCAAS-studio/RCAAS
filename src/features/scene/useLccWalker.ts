@@ -114,6 +114,7 @@ export function useLccWalker({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return; // typing a name must not walk the camera
+      if (e.code === 'Space' && (e.target as Element | null)?.closest?.('button, a[href], [role="button"]')) return;
       if (hotspotMove.dragging) return;
       keys.current.add(e.code);
       if (e.code === 'Space') e.preventDefault();
@@ -225,8 +226,13 @@ export function useLccWalker({
     };
     const onTouchEnd = (e: TouchEvent) => {
       lastTouchAt = performance.now();
-      if (e.touches.length < 2) pinch = 0;
       const tl = touchLook.current;
+      if (pinch && e.touches.length < 2) {
+        pinch = 0;
+        const remaining = e.touches[0];
+        touchLook.current = remaining ? { id: remaining.identifier, x: remaining.clientX, y: remaining.clientY } : null;
+        return;
+      }
       if (tl && Array.from(e.changedTouches).some((t) => t.identifier === tl.id)) {
         touchLook.current = null;
       }
@@ -234,10 +240,20 @@ export function useLccWalker({
 
     // A key held as the page loses focus (a confirm box, another window, another
     // app) never sends its key-up: let go of everything, or the camera keeps moving.
-    const letGo = () => { keys.current.clear(); dragging.current = false; el.style.cursor = ''; };
+    const letGo = () => {
+      keys.current.clear();
+      onMouseUp();
+      touchLook.current = null;
+      pinch = 0;
+      wheel.current = 0;
+      touch.move.x = touch.move.y = touch.look.dx = touch.look.dy = 0;
+      touch.jump = false;
+    };
     const onHidden = () => { if (document.visibilityState === 'hidden') letGo(); };
+    const onFocusIn = (e: FocusEvent) => { if (isTypingTarget(e.target)) letGo(); };
     window.addEventListener('blur', letGo);
     document.addEventListener('visibilitychange', onHidden);
+    document.addEventListener('focusin', onFocusIn);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mousemove', onMouseMove);
@@ -252,8 +268,10 @@ export function useLccWalker({
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     return () => {
+      letGo();
       window.removeEventListener('blur', letGo);
       document.removeEventListener('visibilitychange', onHidden);
+      document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousemove', onMouseMove);

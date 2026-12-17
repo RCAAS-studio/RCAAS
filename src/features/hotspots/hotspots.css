@@ -179,6 +179,8 @@
  * compositor busy on every frame. */
 .hs-view .hs-ring-dot { width: 24px; height: 24px; font-size: 12px; border-width: 1.25px; background: rgba(14, 12, 10, 0.5); }
 .hs-view::before { inset: 8px; animation-iteration-count: 2; }
+.hs-view.is-distant:not(.is-named) .hs-ring-dot { transform: scale(0.8); }
+.hs-view.is-distant::before { animation: none; opacity: 0; }
 .hs-view:focus-visible { outline: none; }
 .hs-view:focus-visible .hs-ring-dot { box-shadow: 0 0 0 3px var(--gold, #fff); }
 .hs-name {

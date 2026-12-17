@@ -444,6 +444,7 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
       tagline: mgr.tagline,
       loading: mgr.loading,
       progress: mgr.progress,
+      decoding: mgr.decoding,
       ready: mgr.ready,
       failed: mgr.failed,
       failReason: mgr.failReason,
@@ -476,14 +477,14 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
       editor
     });
   }, [
-    mgr.activeId, mgr.activeName, mgr.tagline, mgr.loading, mgr.progress,
+    mgr.activeId, mgr.activeName, mgr.tagline, mgr.loading, mgr.progress, mgr.decoding,
     mgr.ready, mgr.failed, mgr.failReason, mgr.retry, mgr.unitScale, mgr.select, flying, vpTick, playViewport, stopFly, frameAerial, editor, onState
   ]);
 
   return (
     <>
       <RenderPacer busy={!mgr.ready || mgr.loading || flying || SCENE_BY_ID[mgr.activeId]?.format === 'video360'} />
-      <HotspotProjector sceneId={mgr.activeId} />
+      <HotspotProjector sceneId={mgr.activeId} ready={mgr.ready} />
       {!viewerMode && <Gizmo sceneId={mgr.activeId} />}
       {!viewerMode && <ColliderBoxes sceneId={mgr.activeId} renderer={mgr.renderer} />}
       {!viewerMode && mgr.ready && !mgr.loading && !flying && <HotspotGizmo sceneId={mgr.activeId} />}
@@ -493,7 +494,7 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
 
 /** Projects the active scene's hotspots to screen pixels each frame for the
  *  DOM markers. Runs after the walker (child component -> later useFrame). */
-function HotspotProjector({ sceneId }: { sceneId: string }) {
+function HotspotProjector({ sceneId, ready }: { sceneId: string; ready: boolean }) {
   const { camera, size } = useThree();
   const idRef = useRef(sceneId);
   idRef.current = sceneId;
@@ -501,18 +502,19 @@ function HotspotProjector({ sceneId }: { sceneId: string }) {
 
   useFrame(() => {
     const list: ProjectedHotspot[] = [];
-    for (const h of hotspotsFor(idRef.current)) {
+    for (const h of ready ? hotspotsFor(idRef.current) : []) {
       p.set(h.position[0], h.position[1], h.position[2]);
-      const dist = p.distanceTo(camera.position);
+      const dist = p.distanceTo(camera.position) / (walkerCfg.unitScale || 1);
       p.project(camera);
       list.push({
         id: h.id, type: h.type, label: h.label, dist,
         x: (p.x * 0.5 + 0.5) * size.width,
         y: (-p.y * 0.5 + 0.5) * size.height,
-        onScreen: p.z < 1 && Math.abs(p.x) < 1.3 && Math.abs(p.y) < 1.3
+        onScreen: p.z >= -1 && p.z < 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1
       });
     }
     list.sort((a, b) => b.dist - a.dist); // far ones drawn first
+    projected.sceneId = idRef.current;
     projected.list = list;
   });
   return null;

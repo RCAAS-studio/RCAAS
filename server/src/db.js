@@ -34,19 +34,25 @@ function positiveSetting(name, fallback) {
   return number;
 }
 
-export const pool = new pg.Pool({
+const connectionOptions = {
   connectionString,
-  max: positiveSetting('DATABASE_POOL_MAX', 10),
   connectionTimeoutMillis: positiveSetting('DATABASE_CONNECTION_TIMEOUT_MS', 5000),
   statement_timeout: positiveSetting('DATABASE_STATEMENT_TIMEOUT_MS', 15000),
   ...(ca && { ssl: { ca, rejectUnauthorized: true } })
-});
+};
+export const pool = new pg.Pool({ ...connectionOptions, max: positiveSetting('DATABASE_POOL_MAX', 10) });
+export const createSession = () => new pg.Client({ ...connectionOptions, keepAlive: true });
 // An idle connection the provider drops must not crash the server.
 pool.on('error', (err) => console.error('[db] idle connection error:', err.message));
 
 /** Runs `fn(client)` in one transaction; rolls back if it throws. */
 export async function tx(fn) {
   const client = await pool.connect();
+  try { return await inTransaction(client, fn); }
+  finally { client.release(); }
+}
+
+export async function inTransaction(client, fn) {
   try {
     await client.query('begin');
     const out = await fn(client);
@@ -55,8 +61,6 @@ export async function tx(fn) {
   } catch (err) {
     await client.query('rollback').catch(() => {});
     throw err;
-  } finally {
-    client.release();
   }
 }
 

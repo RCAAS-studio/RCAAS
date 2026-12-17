@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardBox, nearestIds, showsCard, NEAR_DISTANCE, CARD_W, CARD_H } from '../src/features/hotspots/hotspotLayout.ts';
+import { cardBox, nearestIds, separateMarkers, showsCard, NEAR_DISTANCE, CARD_W, CARD_H } from '../src/features/hotspots/hotspotLayout.ts';
 import { safeUrl, resolveAsset, assetUrl } from '../src/lib/api.ts';
 import { bookingHref, stayProblem, nightsBetween, isoDay, venueDay, freeForStay, roomsNeeded } from '../src/features/booking/booking.ts';
 import { resolveInitialTier } from '../src/features/scene/deviceTier.ts';
@@ -98,6 +98,16 @@ test('only the nearest few hotspots get a card', () => {
   assert.deepEqual([...nearestIds(list, 2)].sort(), ['close', 'near']);
   assert.equal(nearestIds(list, 10).size, 4);
   assert.deepEqual(list.map((m) => m.id), ['far', 'near', 'mid', 'close'], 'input left in its order');
+});
+
+test('visitor markers keep overlapping targets apart and retain the focused marker', () => {
+  const near = { id: 'near', x: 15, y: 20, dist: 2 };
+  const far = { id: 'far', x: 24, y: 20, dist: 7 };
+  const other = { id: 'other', x: 75, y: 20, dist: 5 };
+  const markers = [far, near, other];
+  assert.deepEqual(separateMarkers(markers, null), [other, near]);
+  assert.deepEqual(separateMarkers(markers, 'far'), [other, far]);
+  assert.deepEqual(markers, [far, near, other]);
 });
 
 test('a text hotspot\'s reveal setting overrides the nearest-few default', () => {

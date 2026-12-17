@@ -60,6 +60,7 @@ export interface ViewerState {
   tagline: string;
   loading: boolean;
   progress: number;
+  decoding?: boolean;
   ready: boolean;
   /** The current space's model didn't load (missing files, network error). */
   failed: boolean;

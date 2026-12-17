@@ -1164,7 +1164,7 @@ a.ed2-switch-item:hover { background: var(--ed-raise); }
 .pl-role-tag.is-editor { color: var(--ed-text-dim); background: var(--ed-raise); }
 .pl-team-list button:disabled { opacity: 0.4; cursor: default; }
 
-.np-sources { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.np-sources { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .np-source {
   display: flex; align-items: center; gap: 12px; padding: 14px; cursor: pointer; text-align: left;
   border-radius: 12px; color: var(--ed-text); background: var(--ed-panel); border: 1px solid var(--ed-line);

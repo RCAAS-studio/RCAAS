@@ -59,6 +59,8 @@ export async function startFakeS3({ bucket, accessKeyId, secretAccessKey, pageSi
 
     if (req.method === 'PUT') {
       if (Number(req.headers['content-length']) !== body.length) return error(res, 400, 'IncompleteBody');
+      if (req.headers['if-none-match'] === '*' && objects.has(key)) return error(res, 412, 'PreconditionFailed');
+      if (req.headers['content-md5'] && req.headers['content-md5'] !== createHash('md5').update(body).digest('base64')) return error(res, 400, 'BadDigest');
       objects.set(key, { body, type: req.headers['content-type'] ?? 'application/octet-stream' });
       return res.writeHead(200).end();
     }

@@ -135,13 +135,13 @@ test('npm run assets:push copies this PC’s uploads into the bucket, and skips 
     }, (err, stdout, stderr) => resolve({ status: err ? err.code ?? 1 : 0, stdout, stderr }));
   });
   const dry = await run('--dry-run');
-  assert.match(dry.stdout, /Would send 2 file\(s\)/);
+  assert.match(dry.stdout, /Would copy 2 file\(s\)/);
   assert.equal(await storage.exists('ast_pc'), false, 'a dry run sends nothing');
   const first = await run();
   assert.equal(first.status, 0, first.stderr);
-  assert.match(first.stdout, /Sent 2 file\(s\)/);
+  assert.match(first.stdout, /Copied and verified 2 file\(s\)/);
   assert.equal((await storage.readAll('ast_pc', 'meta.lcc2')).toString(), 'on this PC only');
-  assert.match((await run()).stdout, /Sent 0 file\(s\).*2 already there/s, 'a second run only sends what is new');
+  assert.match((await run()).stdout, /Copied and verified 0 file\(s\).*2 already verified/s, 'a second run only sends what is new');
   // a project's asset goes to its folder, the key the API reads (storage.js folderOf), not the legacy one
   mkdirSync(path.join(local, 'ast_proj'), { recursive: true });
   writeFileSync(path.join(local, 'ast_proj', 'meta.lcc2'), 'project scan');
@@ -151,9 +151,11 @@ test('npm run assets:push copies this PC’s uploads into the bucket, and skips 
   assert.match((await run()).stdout, /ast_proj \(hotel-a\/\): sent 1/);
   assert.equal(s3.objects.get('hotel-a/assets/ast_proj/meta.lcc2')?.body.toString(), 'project scan');
   assert.ok(![...s3.objects.keys()].some((k) => k.endsWith('ast_proj/meta.lcc2') && !k.startsWith('hotel-a/')), 'nothing at the legacy key');
-  // the same size with other contents is sent again (MD5 against the ETag), not skipped
+  // A same-size conflict is detected, with neither copy changed.
   writeFileSync(path.join(local, 'ast_pc', 'meta.lcc2'), 'ON THIS PC ONLY');
-  assert.match((await run()).stdout, /Sent 1 file\(s\)/);
-  assert.equal((await storage.readAll('ast_pc', 'meta.lcc2')).toString(), 'ON THIS PC ONLY');
+  const conflict = await run();
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.stderr, /Existing object differs/);
+  assert.equal((await storage.readAll('ast_pc', 'meta.lcc2')).toString(), 'on this PC only');
   assert.equal(s3.stats.badSignatures, 0);
 });

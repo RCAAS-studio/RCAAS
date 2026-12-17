@@ -4,6 +4,8 @@ import { cpSync, existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, unlink
 import path from 'node:path';
 
 const root = process.cwd();
+const port = process.env.RCAAS_BROWSER_FIXTURE_PORT || '3471';
+const base = `http://127.0.0.1:${port}`;
 const qa = path.resolve(root, 'qa-bug-hunt');
 mkdirSync(qa, { recursive: true });
 const scratch = mkdtempSync(path.join(qa, '.browser-fixture-'));
@@ -22,14 +24,14 @@ cpSync(path.join(root, 'test/browser/fixtures/ViewerFixture.tsx'), path.join(vie
 writeFileSync(path.join(viewerFixture, 'page.tsx'), "'use client';\nimport dynamic from 'next/dynamic';\nexport default dynamic(() => import('./ViewerFixture'), { ssr: false });\n");
 writeFileSync(path.join(qa, 'browser-fixture-location.txt'), scratch);
 
-const child = spawn(process.execPath, [path.join(root, 'node_modules/next/dist/bin/next'), 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', '3471'], {
+const child = spawn(process.execPath, [path.join(root, 'node_modules/next/dist/bin/next'), 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', port], {
   cwd: scratch,
   windowsHide: true,
   stdio: 'inherit',
   env: {
     ...process.env,
     NEXT_DIST_DIR: '.next', NEXT_OUTPUT_EXPORT: '', NEXT_PUBLIC_BASE_PATH: '',
-    NEXT_PUBLIC_SITE_URL: 'http://127.0.0.1:3471', NEXT_PUBLIC_API_URL: 'http://127.0.0.1:3471',
+    NEXT_PUBLIC_SITE_URL: base, NEXT_PUBLIC_API_URL: base,
     API_INTERNAL_URL: 'http://127.0.0.1:39999',
     NEXT_PUBLIC_STUDIO_URL: '', NEXT_PUBLIC_TOURS_URL: '', NEXT_PUBLIC_SITES_DOMAIN: '',
   },

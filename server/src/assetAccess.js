@@ -1,6 +1,4 @@
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
-import { DATA_DIR } from './dataDir.js';
+import * as docs from './docStore.js';
 import { propertyIsVisible } from './store.js';
 import { assetReferences, mergeAssetReferences, referencesFile } from './assetReferences.js';
 import { assetRecord } from './assetCatalog.js';
@@ -9,25 +7,27 @@ import { withWriteLock } from './writeQueue.js';
 import * as storage from './storage.js';
 
 let cached;
-async function records(group) {
-  const dir = path.join(DATA_DIR, group);
-  let files;
-  try { files = await fs.readdir(dir); } catch (error) { if (error.code === 'ENOENT') return new Map(); throw error; }
+/** A collection's documents by name; published versions are named `<space>@<n>`, as their files. */
+async function records(...names) {
   const out = new Map();
-  for (const name of files.filter(name => name.endsWith('.json'))) {
-    const value = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid asset reference document.');
-    out.set(name.slice(0, -5), value);
+  for (const name of names) {
+    for (const { key, doc } of await docs.list(name)) {
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('Invalid asset reference document.');
+      out.set(key.join('@'), doc);
+    }
   }
   return out;
 }
 
-/** Indexed once per data change, with a short refresh for out-of-process repairs.
- * All in-process document mutations and deletions share the documents queue. */
+/** Indexed once per data change, with a short refresh for out-of-process repairs (in postgres,
+ * only when a cheap change stamp moved). All in-process document mutations and deletions share
+ * the documents queue. */
 export const assetGraph = () => withWriteLock('documents', async () => {
   const revision = assetDataRevision();
   if (cached?.revision === revision && Date.now() - cached.at < 1000) return cached;
-  const [properties, scenes, sites] = await Promise.all([records('properties'), records('scenes'), records('sites')]);
+  const stamp = await docs.changeStamp();
+  if (cached?.revision === revision && stamp !== null && cached.stamp === stamp) { cached.at = Date.now(); return cached; }
+  const [properties, scenes, sites] = await Promise.all([records('properties'), records('scenes', 'sceneVersions'), records('sites')]);
   const publicFiles = new Map(), references = new Map();
   const add = (type, id, value, scope) => {
     for (const [assetId, ref] of assetReferences(value)) {
@@ -58,7 +58,7 @@ export const assetGraph = () => withWriteLock('documents', async () => {
       if (own) mergeAssetReferences(publicFiles, new Map([[assetId, ref]]));
     }
   }
-  cached = { revision, at: Date.now(), properties, publicFiles, references };
+  cached = { revision, stamp, at: Date.now(), properties, publicFiles, references };
   return cached;
 });
 

@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { spawnFor, SCENE_BY_ID, hydrateScenes, setSessionSpawn } from './scenes';
 import { getScene, getPublishedScene } from '../../lib/api';
-import { liveViewpoints, loadTracks } from './viewpoints';
+import { liveViewpoints, loadTracks, updateSessionViewpoint } from './viewpoints';
 import { transformFor, loadTransform } from './transform';
 import { walkerCfg, scaleWalkerCfg } from './walkerConfig';
 import { surfaceDistance, boxSpotInView } from './collision';
@@ -321,7 +321,17 @@ export function loadSceneDoc(
 }
 
 /** Call after a successful save, with the exact doc that was sent. */
-export function markSaved(sceneId: string, sent: SceneDoc) {
+export function markSaved(sceneId: string, sent: SceneDoc, storedTracks?: Track[]) {
+  if (storedTracks?.length) {
+    const stored = new Map(storedTracks.map((track) => [track.id, track.thumb]));
+    const current = new Map(liveViewpoints(sceneId).map((view) => [view.id, view.thumb]));
+    sent.tracks = sent.tracks.map((track) => {
+      const thumb = stored.get(track.id);
+      if (!thumb || thumb === track.thumb || !track.thumb?.startsWith('data:')) return track;
+      if (current.get(track.id) === track.thumb) updateSessionViewpoint(sceneId, track.id, { thumb });
+      return { ...track, thumb };
+    });
+  }
   serverDocs[sceneId] = sent as SavedDoc;
   savedJson[sceneId] = JSON.stringify(sent);
   emit();
@@ -449,7 +459,7 @@ export function blankSceneDoc(
     splat: { format, variants },
     transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
     unitScale: 1,
-    spawn: { position: [0, 1.7, 3], yaw: 0, eyeHeight: 1.65 },
+    spawn: { position: format === 'image360' ? [0, 1.65, 0] : [0, 1.7, 3], yaw: 0, eyeHeight: 1.65 },
     camera: { fov: 60, near: 0.25, far: 300, mode: 'viewpoint' },
     viewpoints: [],
     hotspots: [],

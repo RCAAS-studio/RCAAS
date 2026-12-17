@@ -1,54 +1,33 @@
 import { serialized } from './writeQueue.js';
 /**
- * File-backed scene/project store used by the Express API. PostgreSQL, when
- * configured, currently stores accounts only; project and scene documents
- * remain under DATA_DIR. Changing that boundary requires a migration.
- *
- * One JSON file per scene under data/scenes/<id>.json, each already shaped to
- * the CLAUDE.md scene schema (splat + spawn + camera + waypoints + hotspots +
- * tracks + theme + neighbours). Assets use the separate local/S3 driver and
- * authorized asset routes; enabling S3 does not make document storage stateless.
+ * The scene/project store used by the Express API. Documents go through docStore.js: one per
+ * space (its draft, and each published snapshot, written once), one per project; files under
+ * DATA_DIR, or PostgreSQL with DOCUMENT_STORE=postgres. Each space is already shaped to the
+ * CLAUDE.md scene schema (splat + spawn + camera + waypoints + hotspots + tracks + theme +
+ * neighbours). Assets use the separate local/S3 driver and authorized asset routes.
  */
-import { promises as fs } from 'fs';
-import path from 'path';
 import { migrateScene, CURRENT_VERSION } from './migrate.js';
-import { DATA_DIR, writeFileWhole } from './dataDir.js';
+import * as docs from './docStore.js';
 import { phoneOf } from './notify.js';
-import { assetsChanged } from './assetChanges.js';
 import { allAssetRecords } from './assetCatalog.js';
-
-const SCENES_DIR = path.join(DATA_DIR, 'scenes');
-const PROPERTIES_DIR = path.join(DATA_DIR, 'properties');
 
 const badRequest = (msg) => Object.assign(new Error(msg), { status: 400 });
 
-/** A fresh DATA_DIR has no scenes/ yet: read it as empty, create it on write. */
-async function sceneFiles() {
-  try {
-    return await fs.readdir(SCENES_DIR);
-  } catch (err) {
-    if (err.code === 'ENOENT') return [];
-    throw err;
-  }
+/** A space's id, checked: it becomes a file name or a key. */
+function sceneId(id) {
+  if (typeof id !== 'string' || !/^[a-z0-9-]+$/i.test(id)) throw Object.assign(new Error('invalid scene id'), { status: 400 });
+  return id;
 }
-
-function sceneFile(id, version) {
-  // No path traversal via the id — it becomes a filename.
-  if (!/^[a-z0-9-]+$/i.test(id)) throw Object.assign(new Error('invalid scene id'), { status: 400 });
-  if (version !== undefined && !Number.isInteger(version)) throw Object.assign(new Error('invalid version'), { status: 400 });
-  return path.join(SCENES_DIR, version === undefined ? `${id}.json` : `${id}@${version}.json`);
+const readDraft = (id) => docs.get('scenes', sceneId(id));
+const writeDraft = (id, doc) => docs.put('scenes', sceneId(id), doc);
+/** Published snapshot `n`, or null. */
+function readVersion(id, n) {
+  if (!Number.isInteger(n)) throw Object.assign(new Error('invalid version'), { status: 400 });
+  return n > 0 ? docs.get('sceneVersions', [sceneId(id), n]) : null;
 }
-
-// Drafts only — `<id>@<n>.json` files are published snapshots (§7.5).
-const isDraftFile = (f) => f.endsWith('.json') && !f.includes('@');
 
 export async function listScenes() {
-  const files = await sceneFiles();
-  const scenes = await Promise.all(
-    files
-      .filter(isDraftFile)
-      .map(async (f) => migrateScene(JSON.parse(await fs.readFile(path.join(SCENES_DIR, f), 'utf8'))))
-  );
+  const scenes = (await docs.list('scenes')).map(({ doc }) => migrateScene(doc));
   // Only what the menu / spawn logic needs — not the full hotspot/track payload.
   return scenes.map((s) => ({
     id: s.id,
@@ -90,27 +69,13 @@ export function lighterVariants(doc) {
 /** Migrated on read (CLAUDE.md §5.3) — the file on disk is untouched until
  *  the next saveScene() call writes the migrated shape back. */
 export async function getScene(id) {
-  try {
-    const raw = JSON.parse(await fs.readFile(sceneFile(id), 'utf8'));
-    return migrateScene(raw);
-  } catch (err) {
-    if (err.code === 'ENOENT') return null;
-    throw err;
-  }
+  const raw = await readDraft(id);
+  return raw ? migrateScene(raw) : null;
 }
 
 // Owned by their own routes (publish, embed), never by a studio save: a tab
 // opened earlier would otherwise write stale values back.
 const PUBLISH_FIELDS = ['status', 'publishedVersion', 'publishedAt', 'embed'];
-
-async function readRaw(file) {
-  try {
-    return JSON.parse(await fs.readFile(file, 'utf8'));
-  } catch (err) {
-    if (err.code === 'ENOENT') return null;
-    throw err;
-  }
-}
 
 /** `creator`: the account saving a new space. It's recorded as the space's
  *  `ownerId`, which decides who may see it while it's in no project
@@ -120,7 +85,10 @@ export const saveScene = serialized('documents', async (id, doc, { creator = nul
   // Publish state is owned by the publish routes below, not by the editor: a
   // studio tab opened before a publish would otherwise save its stale
   // `status` back and silently unpublish the space.
-  const existing = await readRaw(sceneFile(id));
+  const existing = await readDraft(id);
+  if (doc.propertyId != null && doc.propertyId !== existing?.propertyId && !(await getProperty(doc.propertyId))) {
+    throw badRequest('That project does not exist.');
+  }
   const withId = { ...doc, id, version: doc.version ?? CURRENT_VERSION };
   for (const k of PUBLISH_FIELDS) {
     if (existing && k in existing) withId[k] = existing[k];
@@ -128,17 +96,16 @@ export const saveScene = serialized('documents', async (id, doc, { creator = nul
     else delete withId[k];
   }
   withId.ownerId = existing ? existing.ownerId ?? null : creator;
-  await fs.mkdir(SCENES_DIR, { recursive: true });
-  await writeFileWhole(sceneFile(id), JSON.stringify(withId, null, 2));
+  await writeDraft(id, withId);
   return withId;
 });
 
 /** A space's name in its draft only (2026-12-10, the project home's Rename): the id, links and
  *  embeds stay, and visitors see the new name once it is published again (rule 3). */
 export const renameSceneTitle = serialized('documents', async (id, title) => {
-  const raw = await readRaw(sceneFile(id));
+  const raw = await readDraft(id);
   if (!raw) return null;
-  await writeFileWhole(sceneFile(id), JSON.stringify({ ...raw, title }, null, 2));
+  await writeDraft(id, { ...raw, title });
   return { id, title, was: raw.title || id, propertyId: raw.propertyId ?? null };
 });
 
@@ -220,60 +187,57 @@ export const publishScene = serialized('documents', async (id) => {
   const version = (draft.publishedVersion ?? 0) + 1;
   const publishedAt = new Date().toISOString();
   const snapshot = { ...draft, status: 'published', publishedVersion: version, publishedAt };
-  // 'wx': a snapshot, once written, is never overwritten.
-  await writeFileWhole(sceneFile(id, version), JSON.stringify(snapshot, null, 2), { flag: 'wx' });
-
-  const raw = await readRaw(sceneFile(id));
-  await writeFileWhole(sceneFile(id), JSON.stringify({ ...raw, status: 'published', publishedVersion: version, publishedAt }, null, 2));
+  await docs.transaction(async () => {
+    // create(): a snapshot, once written, is never overwritten.
+    await docs.create('sceneVersions', [id, version], snapshot);
+    const raw = await readDraft(id);
+    await writeDraft(id, { ...raw, status: 'published', publishedVersion: version, publishedAt });
+  });
   return { published: true, version, publishedAt, warnings };
 });
 
 export const unpublishScene = serialized('documents', async (id) => {
-  const raw = await readRaw(sceneFile(id));
+  const raw = await readDraft(id);
   if (!raw) return null;
-  // Snapshots stay on disk as history; the draft just stops pointing at one.
+  // Snapshots stay as history; the draft just stops pointing at one.
   const { publishedVersion, publishedAt, ...rest } = raw;
-  await writeFileWhole(sceneFile(id), JSON.stringify({ ...rest, status: 'draft' }, null, 2));
+  await writeDraft(id, { ...rest, status: 'draft' });
   return { published: false, lastVersion: publishedVersion ?? null };
 });
 
 /** Delete a space: its draft and every published snapshot, so its tour goes offline.
  *  Its uploaded scan stays (the Storage panel lists it as unused). Null if there was none. */
 export const deleteScene = serialized('documents', async (id) => {
-  const raw = await readRaw(sceneFile(id));
+  const raw = await readDraft(id);
   if (!raw) return null;
-  for (const { version } of await listVersions(id)) await fs.rm(sceneFile(id, version), { force: true });
-  await fs.rm(sceneFile(id), { force: true });
+  await docs.transaction(async () => {
+    for (const [, version] of await docs.keys('sceneVersions', id)) await docs.remove('sceneVersions', [id, version]);
+    await docs.remove('scenes', id);
+  });
   return { id, title: raw.title ?? id, propertyId: raw.propertyId ?? null };
 });
 
 /** The live published document, or null if the space isn't published. */
 export async function getPublishedScene(id) {
-  const raw = await readRaw(sceneFile(id));
+  return publishedOf(id, await readDraft(id));
+}
+async function publishedOf(id, raw) {
   if (!raw || raw.status !== 'published' || !raw.publishedVersion) return null;
-  const snap = await readRaw(sceneFile(id, raw.publishedVersion));
+  const snap = await readVersion(id, raw.publishedVersion);
   return snap ? migrateScene(snap) : null;
 }
 
 /** Throw away draft edits: the draft becomes the published snapshot again. */
 export const revertToPublished = serialized('documents', async (id) => {
-  const raw = await readRaw(sceneFile(id));
+  const raw = await readDraft(id);
   if (!raw || raw.status !== 'published' || !raw.publishedVersion) return null;
   return restoreVersion(id, raw.publishedVersion);
 });
 
 /** Every published version of a space, newest first: { version, publishedAt, title }. */
 export async function listVersions(id) {
-  sceneFile(id); // validates the id
-  const prefix = `${id}@`;
-  const out = [];
-  for (const f of await sceneFiles()) {
-    if (!f.startsWith(prefix) || !f.endsWith('.json')) continue;
-    const n = Number(f.slice(prefix.length, -5));
-    if (!Number.isInteger(n)) continue;
-    const snap = await readRaw(sceneFile(id, n));
-    if (snap) out.push({ version: n, publishedAt: snap.publishedAt ?? null, title: snap.title ?? id });
-  }
+  const out = (await docs.list('sceneVersions', sceneId(id)))
+    .map(({ key: [, n], doc: snap }) => ({ version: n, publishedAt: snap.publishedAt ?? null, title: snap.title ?? id }));
   return out.sort((a, b) => b.version - a.version);
 }
 
@@ -284,16 +248,16 @@ export async function listVersions(id) {
  * in. Everything else is that version's.
  */
 export const restoreVersion = serialized('documents', async (id, n) => {
-  const draft = await readRaw(sceneFile(id));
+  const draft = await readDraft(id);
   if (!draft || !Number.isInteger(n)) return null;
-  const snap = await readRaw(sceneFile(id, n));
+  const snap = await readVersion(id, n);
   if (!snap) return null;
   const next = migrateScene(snap);
   for (const k of [...PUBLISH_FIELDS, 'propertyId']) {
     if (k in draft) next[k] = draft[k];
     else delete next[k];
   }
-  await writeFileWhole(sceneFile(id), JSON.stringify(next, null, 2));
+  await writeDraft(id, next);
   return next;
 });
 
@@ -305,11 +269,11 @@ export const restoreVersion = serialized('documents', async (id, n) => {
 /** Moving a space out of its project makes it the mover's (`by`): out of a
  *  project, only its owner sees it. */
 export const setSceneProperty = serialized('documents', async (id, propertyId, by = null) => {
-  const raw = await readRaw(sceneFile(id));
+  const raw = await readDraft(id);
   if (!raw) return null;
   if (propertyId !== null && !(await getProperty(propertyId))) throw badRequest('That project does not exist.');
   const next = { ...raw, propertyId, ...(propertyId === null && by ? { ownerId: by } : {}) };
-  await writeFileWhole(sceneFile(id), JSON.stringify(next, null, 2));
+  await writeDraft(id, next);
   return { id, propertyId };
 });
 
@@ -317,15 +281,15 @@ export const setSceneProperty = serialized('documents', async (id, propertyId, b
  *  every snippet handed out before; `sites` limits which websites may frame
  *  it (empty: any). Patched on the draft directly, like the project. */
 export async function getEmbed(id) {
-  const raw = await readRaw(sceneFile(id));
+  const raw = await readDraft(id);
   return raw ? { version: 0, sites: [], ...(raw.embed ?? {}) } : null;
 }
 
 export const setEmbed = serialized('documents', async (id, patch) => {
-  const raw = await readRaw(sceneFile(id));
+  const raw = await readDraft(id);
   if (!raw) return null;
   const embed = { version: 0, sites: [], ...(raw.embed ?? {}), ...patch };
-  await writeFileWhole(sceneFile(id), JSON.stringify({ ...raw, embed }, null, 2));
+  await writeDraft(id, { ...raw, embed });
   return embed;
 });
 
@@ -334,11 +298,6 @@ export const setEmbed = serialized('documents', async (id, patch) => {
 /* The studio groups spaces by them. Membership lives on the scene     */
 /* (`propertyId`), not in a list here, so there is one source of truth. */
 /* ------------------------------------------------------------------ */
-
-function propertyFile(id) {
-  if (!/^[a-z0-9-]+$/.test(id)) throw badRequest('invalid property id');
-  return path.join(PROPERTIES_DIR, `${id}.json`);
-}
 
 /** "Basera Boutique Hotel" -> "basera-boutique-hotel". */
 export function propertyIdFor(title) {
@@ -375,7 +334,7 @@ async function takenPrefixes() {
 async function claimPrefix(p) {
   if (p.storagePrefix) return p;
   const next = { ...p, storagePrefix: uniqueSlug(storageSlug(p.title) || p.id, await takenPrefixes()) };
-  await writeFileWhole(propertyFile(p.id), JSON.stringify(next, null, 2));
+  await docs.put('properties', p.id, next);
   return next;
 }
 export const ensureStoragePrefix = serialized('documents', async (id) => {
@@ -402,7 +361,7 @@ export const setPropertyFeatures = serialized('documents', async (id, patch) => 
   const features = { ...p.features };
   for (const k of FEATURES) if (typeof patch?.[k] === 'boolean') features[k] = patch[k];
   const next = { ...p, features };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
@@ -422,7 +381,7 @@ export const setPropertyKind = serialized('documents', async (id, kind) => {
   const p = await getProperty(id);
   if (!p) return null;
   const next = { ...p, kind };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
@@ -431,7 +390,7 @@ export const setPropertyStatus = serialized('documents', async (id, status) => {
   const p = await getProperty(id);
   if (!p) return null;
   const next = { ...p, status, statusAt: new Date().toISOString() };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
@@ -471,27 +430,18 @@ export const claimProperty = serialized('documents', async (id, userId) => {
   const doc = await getProperty(id);
   if (!doc || doc.ownerId !== null) return null;
   const next = { ...doc, ownerId: userId };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
 export async function listProperties() {
-  let files;
-  try {
-    files = await fs.readdir(PROPERTIES_DIR);
-  } catch (err) {
-    if (err.code === 'ENOENT') return [];
-    throw err;
-  }
-  const list = await Promise.all(
-    files.filter((f) => f.endsWith('.json')).map(async (f) => fillPropertyDefaults(JSON.parse(await fs.readFile(path.join(PROPERTIES_DIR, f), 'utf8'))))
-  );
+  const list = (await docs.list('properties')).map(({ doc }) => fillPropertyDefaults(doc));
   return list.sort((a, b) => a.title.localeCompare(b.title));
 }
 
 export async function getProperty(id) {
   if (typeof id !== 'string' || !/^[a-z0-9-]+$/.test(id)) return null;
-  return fillPropertyDefaults(await readRaw(propertyFile(id)));
+  return fillPropertyDefaults(await docs.get('properties', id));
 }
 
 /** Trimmed, non-empty, at most 80 characters — or a 400. */
@@ -515,10 +465,9 @@ export const createProperty = serialized('documents', async (title, ownerId = nu
   const id = uniqueSlug(base, namesHeld(await listProperties(), null));
   const storagePrefix = uniqueSlug(storageSlug(clean) || id, await takenPrefixes());
   const doc = { id, version: 1, title: clean, storagePrefix, ownerId, members: [], staff: [], createdAt: new Date().toISOString(), ...(PLACE_KINDS.includes(kind) ? { kind } : {}) };
-  await fs.mkdir(PROPERTIES_DIR, { recursive: true });
   try {
-    // 'wx': never overwrite a property that already has this id.
-    await writeFileWhole(propertyFile(id), JSON.stringify(doc, null, 2), { flag: 'wx' });
+    // create(): never overwrite a property that already has this id.
+    await docs.create('properties', id, doc);
   } catch (err) {
     if (err.code === 'EEXIST') {
       throw Object.assign(new Error(`There is already a project called "${clean}".`), { status: 409 });
@@ -537,7 +486,7 @@ export const renameProperty = serialized('documents', async (id, title) => {
   const p = await getProperty(id);
   if (!p) return null;
   const next = { ...p, title: cleanTitle(title) };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
@@ -576,7 +525,7 @@ export const setPropertyAddress = serialized('documents', async (id, raw) => {
   const formerAddresses = [...new Set([...(p.formerAddresses ?? []), current])].filter((a) => a !== address && a !== id).slice(-20);
   const { address: _was, ...rest } = p;
   const next = { ...rest, ...(address === id ? {} : { address }), formerAddresses };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
@@ -591,15 +540,15 @@ export const deleteProperty = serialized('documents', async (id, by = null) => {
   const p = await getProperty(id);
   if (!p) return null;
   let released = 0;
-  for (const f of (await sceneFiles()).filter(isDraftFile)) {
-    const raw = await readRaw(path.join(SCENES_DIR, f));
-    if (raw?.propertyId !== id) continue;
-    const ownerId = by ?? raw.ownerId ?? p.ownerId ?? null;
-    await writeFileWhole(path.join(SCENES_DIR, f), JSON.stringify({ ...raw, propertyId: null, ownerId }, null, 2));
-    released += 1;
-  }
-  await fs.rm(propertyFile(id), { force: true });
-  assetsChanged();
+  await docs.transaction(async () => {
+    for (const { key: [sid], doc: raw } of await docs.list('scenes')) {
+      if (raw?.propertyId !== id) continue;
+      const ownerId = by ?? raw.ownerId ?? p.ownerId ?? null;
+      await docs.put('scenes', sid, { ...raw, propertyId: null, ownerId });
+      released += 1;
+    }
+    await docs.remove('properties', id);
+  });
   return { id, released };
 });
 
@@ -613,7 +562,7 @@ export const addPropertyMember = serialized('documents', async (id, userId, as =
   const members = p.members.filter((m) => m !== userId);
   const staff = p.staff.filter((m) => m !== userId);
   const next = { ...p, members: as === 'staff' ? members : [...members, userId], staff: as === 'staff' ? [...staff, userId] : staff };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
@@ -645,7 +594,7 @@ export const setPropertyTheme = serialized('documents', async (id, patch) => {
     if (k in patch) { if (patch[k]) theme[k] = patch[k]; else delete theme[k]; }
   }
   const next = { ...p, theme };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
@@ -683,7 +632,7 @@ export const setPropertyInfo = serialized('documents', async (id, patch) => {
     info[k] = v;
   }
   const next = { ...p, info };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
@@ -696,14 +645,14 @@ export const setLeadEmails = serialized('documents', async (id, emails) => {
   if (bad) throw badRequest(`“${bad}” isn’t an email address.`);
   if (clean.length > 10) throw badRequest('Ten addresses at most.');
   const next = { ...p, leadEmails: clean };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
 /** A removed account: the projects it owned pass to `toId` (the admin who
  *  removed it; null for the legacy session: open to all), and it leaves every
  *  member list. Returns how many projects changed owner. */
-export const reassignProjects = serialized('documents', async (userId, toId) => {
+export const reassignProjects = serialized('documents', (userId, toId) => docs.transaction(async () => {
   let moved = 0;
   for (const p of await listProperties()) {
     const owned = p.ownerId === userId;
@@ -714,26 +663,24 @@ export const reassignProjects = serialized('documents', async (userId, toId) => 
       members: p.members.filter((m) => m !== userId && m !== (owned ? toId : null)),
       staff: p.staff.filter((m) => m !== userId && m !== (owned ? toId : null))
     };
-    await writeFileWhole(propertyFile(p.id), JSON.stringify(next, null, 2));
+    await docs.put('properties', p.id, next);
   }
   return moved;
-});
+}));
 
 export const removePropertyMember = serialized('documents', async (id, userId) => {
   const p = await getProperty(id);
   if (!p) return null;
   const next = { ...p, members: p.members.filter((m) => m !== userId), staff: p.staff.filter((m) => m !== userId) };
-  await writeFileWhole(propertyFile(id), JSON.stringify(next, null, 2));
+  await docs.put('properties', id, next);
   return next;
 });
 
 /** Everything the public gallery shows, newest first. */
 export async function listPublished() {
-  const files = (await sceneFiles()).filter(isDraftFile);
   const out = [];
-  for (const f of files) {
-    const id = f.slice(0, -5);
-    const snap = await getPublishedScene(id);
+  for (const { key: [id], doc: raw } of await docs.list('scenes')) {
+    const snap = await publishedOf(id, raw);
     if (!snap) continue;
     out.push({
       id,

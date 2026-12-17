@@ -2,7 +2,7 @@
 
 import { ask } from '../../components/ui/Ask';
 import { useEffect, useRef, useState } from 'react';
-import { filesFromDataTransfer, filesFromFileList, isVideo360File, storeInProject, uploadVariant, uploadVideo360 } from './upload';
+import { filesFromDataTransfer, filesFromFileList, isPanoImageFile, isVideo360File, storeInProject, uploadImage360, uploadVariant, uploadVideo360 } from './upload';
 import { createProperty, getScenes, saveScene, saveSiteDraft, setProjectFeatures, setProjectInfo, setProjectTheme, uploadProjectLogo } from '../../lib/api';
 import { templateFor, type PlaceKind } from './siteTemplates';
 import { PlaceKindPicker, StarterSummary } from './PlaceKindPicker';
@@ -19,7 +19,7 @@ import type { StagedFile, UploadProgress, UploadResult } from '../../@types/uplo
 const TITLE_MAX = 80;
 const DEFAULT_ACCENT = '#b08d57';
 const LOGO_MAX = 2 * 1024 * 1024;
-type Source = 'lcc2' | 'model' | 'video360';
+type Source = 'lcc2' | 'model' | 'video360' | 'image360';
 const STEPS = ['Name and scan', 'Kind and brand'] as const;
 
 /** "Bar_Restro" (a folder), "Bar_Restro.zip", "…/Bar_Restro.lcc2" or "Lobby.fbx" -> "Bar Restro". */
@@ -97,10 +97,13 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const folderRef = useRef<HTMLInputElement>(null);
   const zipRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const uploadController = useRef<AbortController | null>(null);
+  useEffect(() => () => uploadController.current?.abort(), []);
   const uploading = status === 'uploading';
 
   const close = async () => {
-    if (uploading && !(await ask({ title: 'Stop the upload?', body: 'It is still running. Closing now loses it, and you start again next time.', action: 'Close and lose it', cancel: 'Keep uploading', danger: true }))) return;
+    if (uploading && !(await ask({ title: 'Pause the upload?', body: 'Pick the same files again to resume the upload or retrieve its result.', action: 'Pause and close', cancel: 'Keep uploading' }))) return;
     onClose();
   };
   useEffect(() => {
@@ -110,35 +113,32 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   }); // re-bound each render so `close` sees the current upload state
 
   const take = (files: StagedFile[]) => {
-    if (!files.length || uploading) return;
+    if (!files.length || uploadController.current) return;
     const guess = nameFromUpload(files);
-    if (source === 'video360' || (files.some(isVideo) && !files.some((f) => /\.(lcc2|zip|fbx|glb|gltf|obj|ply)$/i.test(f.relPath)))) {
-      const videos = files.filter(isVideo);
-      if (videos.length !== 1 || files.length !== 1) {
-        setStatus('error');
-        setUploadError('Drop one 360 video: an equirectangular MP4, MOV or WebM.');
-        return;
-      }
-      setSource('video360');
-      if (guess && !spaceName.trim()) setSpaceName(guess);
-      setStatus('uploading');
-      setUploadError('');
-      setResult(null);
-      setProgress({ bytesSent: 0, bytesTotal: videos[0].file.size });
-      uploadVideo360(videos[0].file, setProgress, null, true)
-        .then((r) => { setResult(r); setStatus('done'); })
-        .catch((e: unknown) => { setStatus('error'); setUploadError(e instanceof Error ? e.message : 'The upload failed. Try again.'); });
+    const photo = source === 'image360' || (source === 'lcc2' && files.length === 1 && isPanoImageFile(files[0].relPath));
+    const video = !photo && (source === 'video360' || (files.some(isVideo) && !files.some((f) => /\.(lcc2|zip|fbx|glb|gltf|obj|ply)$/i.test(f.relPath))));
+    if ((photo && (files.length !== 1 || !isPanoImageFile(files[0].relPath))) ||
+        (video && (files.length !== 1 || !isVideo(files[0])))) {
+      setStatus('error');
+      setUploadError(photo ? 'Choose one equirectangular JPEG, PNG or WebP panorama.' : 'Choose one equirectangular MP4, MOV or WebM video.');
       return;
     }
+    if (photo || video) setSource(photo ? 'image360' : 'video360');
     if (guess && !spaceName.trim()) setSpaceName(guess);
     setStatus('uploading');
     setUploadError('');
     setResult(null);
     setProgress({ bytesSent: 0, bytesTotal: files.reduce((n, f) => n + f.file.size, 0) });
-    uploadVariant(files, setProgress, { up, onStage: setStage, hold: true })
+    const controller = new AbortController();
+    const { signal } = controller;
+    uploadController.current = controller;
+    const upload = photo ? uploadImage360(files[0].file, setProgress, { hold: true, signal })
+      : video ? uploadVideo360(files[0].file, setProgress, null, true, signal)
+      : uploadVariant(files, setProgress, { up, onStage: setStage, hold: true, signal });
+    upload
       .then((r) => { setResult(r); setStatus('done'); })
-      .catch((e: unknown) => { setStatus('error'); setUploadError(e instanceof Error ? e.message : 'The upload failed. Try again.'); })
-      .finally(() => setStage(''));
+      .catch((e: unknown) => { setStatus('error'); setUploadError(signal.aborted ? 'Upload paused.' : e instanceof Error ? e.message : 'The upload failed. Try again.'); })
+      .finally(() => { uploadController.current = null; setStage(''); });
   };
 
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -298,6 +298,13 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                     <span>LCC2 folder or .zip</span>
                   </span>
                 </button>
+                <button type="button" role="radio" aria-checked={source === 'image360'} className={`np-source ${source === 'image360' ? 'on' : ''}`}
+                  onClick={() => setSource('image360')} disabled={uploading}>
+                  <span className="np-source-ic" aria-hidden>
+                    <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m3 15 5-5 5 5 3-3 5 5" /></svg>
+                  </span>
+                  <span className="np-source-txt"><b>360 photo</b><span>JPEG · PNG · WebP, 2:1</span></span>
+                </button>
                 <button
                   role="radio" aria-checked={source === 'model'} className={`np-source ${source === 'model' ? 'on' : ''}`}
                   onClick={() => setSource('model')} disabled={uploading}
@@ -335,7 +342,12 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                     <span className="np-drop-ic" aria-hidden>
                       <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5" /><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /></svg>
                     </span>
-                    {source === 'video360' ? (
+                    {source === 'image360' ? (
+                      <>
+                        <p className="np-drop-title">Drop the 360 photo here or <button className="np-link" onClick={() => photoRef.current?.click()}>pick it</button></p>
+                        <p className="np-drop-sub">One equirectangular photo, twice as wide as it is tall and up to 60 MB.</p>
+                      </>
+                    ) : source === 'video360' ? (
                       <>
                         <p className="np-drop-title">
                           Drop the 360 video here or <button className="np-link" onClick={() => videoRef.current?.click()}>pick it</button>
@@ -381,12 +393,12 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                 {status === 'done' && result && (
                   <>
                     <span className="np-drop-ic is-ok" aria-hidden>✓</span>
-                    <p className="np-drop-title">{result.format === 'video360' ? '360 video uploaded' : result.format && result.format !== 'lcc2' ? 'Model uploaded' : 'Export uploaded'}</p>
+                    <p className="np-drop-title">{result.format === 'image360' ? '360 photo uploaded' : result.format === 'video360' ? '360 video uploaded' : result.format && result.format !== 'lcc2' ? 'Model uploaded' : 'Export uploaded'}</p>
                     <p className="np-drop-sub">
                       <SkippedNote result={result} />
                       {result.splatCount !== null && <>{(result.splatCount / 1e6).toFixed(1)}M splats · </>}
                       {result.converted ? <><ModelNote result={result} />{' '}</> : <>{formatBytes(result.bytes)} · {result.fileCount} {result.fileCount === 1 ? 'file' : 'files'} ·{' '}</>}
-                      <button className="np-link" onClick={() => (source === 'video360' ? videoRef : folderRef).current?.click()}>Replace</button>
+                      <button className="np-link" onClick={() => (source === 'image360' ? photoRef : source === 'video360' ? videoRef : folderRef).current?.click()}>Replace</button>
                     </p>
                   </>
                 )}
@@ -395,7 +407,9 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
                     <p className="np-drop-title">That didn&apos;t upload</p>
                     <p className="np-err">{uploadError}</p>
                     <p className="np-drop-sub">
-                      {source === 'video360'
+                      {source === 'image360'
+                        ? <button className="np-link" onClick={() => photoRef.current?.click()}>Pick a 360 photo</button>
+                        : source === 'video360'
                         ? <button className="np-link" onClick={() => videoRef.current?.click()}>Pick another video</button>
                         : <>
                           <button className="np-link" onClick={() => folderRef.current?.click()}>Pick the folder again</button>
@@ -501,6 +515,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         />
         <input ref={zipRef} type="file" accept={PICK_ACCEPT} multiple hidden onChange={pick} />
         <input ref={videoRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm,.insv" hidden onChange={pick} />
+        <input ref={photoRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={pick} />
         <input ref={logoRef} type="file" hidden accept="image/png,image/jpeg,image/webp"
           onChange={(e) => { pickLogo(e.target.files?.[0]); e.target.value = ''; }} />
       </div>

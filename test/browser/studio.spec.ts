@@ -55,6 +55,55 @@ test('editor controls keep typed commit, cancel, clamping and selection behavior
   await expect(page.getByTestId('audio')).toHaveText('true');
 });
 
+test('a standalone panorama project stores its first photo under the new project', async ({ page }) => {
+  await fixture(page);
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 2048;
+    canvas.height = 1024;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#64748b';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const finalized: Record<string, unknown>[] = [];
+  let saved: typeof scene | undefined;
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (json: unknown) => route.fulfill({ json });
+    if (path === '/api/assets') return reply({ assetId: 'ast_pano_fixture' });
+    if (path.endsWith('/files')) return reply({ bytesReceived: 0 });
+    if (path.endsWith('/files/chunk')) return reply({ bytesReceived: request.postDataBuffer()!.length });
+    if (path.endsWith('/finalize')) {
+      expect(new URL(request.url()).searchParams.get('kind')).toBe('image360');
+      finalized.push(request.postDataJSON());
+      const result = { assetId: 'ast_pano_fixture', meta: 'lobby.png', format: 'image360', bytes: Buffer.from(image, 'base64').length, fileCount: 1, splatCount: null };
+      return reply({ status: request.postDataJSON().hold ? 'validated' : 'ready', result });
+    }
+    if (path === '/api/properties') return reply({ id: 'pano-fixture' });
+    if (path === '/api/scenes/pano-fixture-lobby') { saved = request.postDataJSON(); return reply(saved); }
+    if (path === '/api/scenes') return reply([saved]);
+    return reply({ ok: true });
+  });
+  await page.route('**/studio/pano-fixture/edit', (route) => route.fulfill({ body: 'Project editor' }));
+  await page.getByRole('button', { name: 'Open new project' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New project' });
+  await dialog.getByPlaceholder('Basera Boutique Hotel').fill('Panorama Test');
+  await dialog.getByRole('radio', { name: /360 photo/ }).click();
+  await dialog.locator('input[accept="image/jpeg,image/png,image/webp"]').setInputFiles({
+    name: 'lobby.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64')
+  });
+  await expect(dialog.getByText('360 photo uploaded')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page).toHaveURL(/\/studio\/pano-fixture\/edit$/);
+  expect(finalized).toEqual([{ hold: true }, { property: 'pano-fixture' }]);
+  expect(saved?.splat.format).toBe('image360');
+  expect(saved?.propertyId).toBe('pano-fixture');
+  expect(saved?.spawn.position).toEqual([0, 1.65, 0]);
+});
+
 test('publishing saves unsaved edits first and keeps asset references', async ({ page }) => {
   const writes = await fixture(page);
   await page.getByRole('button', { name: 'Make unsaved change' }).click();

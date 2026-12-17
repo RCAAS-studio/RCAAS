@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { visibleScenes } from "../../scene/scenes";
 import { matchesHierarchy } from "../draftActions";
 import { HotspotIcon } from "../../hotspots/HotspotIcon";
+import { apiUrl } from "../../../lib/api";
 import type { ViewerState } from "../../../@types/app.types";
 import type { Hotspot, HotspotType } from "../../../@types/hotspot.types";
 import type { Collider, Scene } from "../../../@types/scene.types";
@@ -197,7 +198,7 @@ export function Filmstrip({ vps, selId, onSelect, onPlay, onAdd }: FilmstripProp
           onClick={() => (vp.id === selId ? onPlay(vp) : onSelect(vp.id))}
           title={vp.id === selId ? 'click again to play' : vp.label}
         >
-          {vp.thumb ? <img src={vp.thumb} alt="" /> : <span className="ed2-tile-ph" />}
+          {vp.thumb ? <img src={apiUrl(vp.thumb)!} alt="" /> : <span className="ed2-tile-ph" />}
           <span className="ed2-tile-nm">{vp.label}</span>
         </button>
       ))}

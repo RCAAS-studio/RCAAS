@@ -222,7 +222,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
   return (
     <div className="vw" data-touch={isTouch ? '' : undefined} data-tour={tour ? '' : undefined}>
       {live && <span className="vw-vf" aria-hidden />}
-      {state?.loading && entered && <LoadingGate progress={state.progress} stalled={stalled} onRetry={state.retry} />}
+      {state?.loading && entered && <LoadingGate progress={state.progress} decoding={state.decoding} stalled={stalled} onRetry={state.retry} />}
       {arrivals > arrived && (
         <div key={arrivals} className="vw-arrive" aria-hidden onAnimationEnd={(e) => { if (e.target === e.currentTarget) setArrived(arrivals); }}>
           <DotVeil arrive />
@@ -236,6 +236,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
           tagline={state?.activeId ? SCENE_BY_ID[state.activeId]?.tagline : undefined}
           ready={ready}
           progress={state?.progress ?? 0}
+          decoding={state?.decoding}
           onEnter={enter}
           entering={entering}
           failed={failed ? (state?.failReason ?? 'error') : null}
@@ -423,16 +424,17 @@ function useStalled(loading: boolean, progress: number) {
 /** What loading is doing, in words. The SDK's own fraction is shown only while it is
  *  between 0 and 1: before the first byte it would say 0%, and after the files the
  *  first frames still take a moment, which a frozen 100% would misreport. */
-function loadStage(t: ReturnType<typeof useT>, progress: number) {
+function loadStage(t: ReturnType<typeof useT>, progress: number, decoding?: boolean) {
+  if (decoding) return { text: t('Decoding the panorama…'), pct: null };
   if (progress <= 0) return { text: t('Connecting to the space…'), pct: null };
-  if (progress < 1) return { text: t('Loading the 3D space'), pct: Math.round(progress * 100) };
+  if (progress < 1) return { text: t('Loading the space'), pct: Math.floor(progress * 100) };
   return { text: t('Getting the view ready…'), pct: null };
 }
 
 /** Moving between spaces: the ring, what it is doing, and a way out if it stalls. */
-function LoadingGate({ progress = 0, stalled, onRetry }: { progress?: number; stalled: boolean; onRetry?: () => void }) {
+function LoadingGate({ progress = 0, decoding, stalled, onRetry }: { progress?: number; decoding?: boolean; stalled: boolean; onRetry?: () => void }) {
   const t = useT();
-  const stage = loadStage(t, progress);
+  const stage = loadStage(t, progress, decoding);
   return (
     <div className={`vw-load${stalled ? ' is-stalled' : ''}`} role="status" aria-live="polite">
       <div className={`vw-load-ring${stage.pct === null ? ' is-spin' : ''}`} style={{ '--p': `${stage.pct ?? 25}` } as React.CSSProperties} />
@@ -453,6 +455,7 @@ interface EnterGateProps {
   tagline?: string;
   ready: boolean;
   progress: number;
+  decoding?: boolean;
   onEnter: () => void;
   entering: boolean;
   /** The space didn't load: its scan isn't there yet, or an error. */
@@ -468,10 +471,10 @@ interface EnterGateProps {
  *  back (App.tsx standBack), so by the time the button is live the visitor is
  *  already looking at the space. On Start the dots shrink away and the glass
  *  dissolves as the view glides in. */
-function EnterGate({ brand, place, tagline, ready, progress, onEnter, entering, failed, stalled, onRetry, others }: EnterGateProps) {
+function EnterGate({ brand, place, tagline, ready, progress, decoding, onEnter, entering, failed, stalled, onRetry, others }: EnterGateProps) {
   const { logo } = useUiConfig(); // the project's own (per-project branding)
   const t = useT();
-  const stage = loadStage(t, progress ?? 0);
+  const stage = loadStage(t, progress, decoding);
   return (
     <div className={`vw-enter${entering ? ' is-leaving' : ready || failed ? '' : ' is-loading'}`}>
       <DotVeil progress={progress} ready={ready || !!failed} leaving={!!entering} />

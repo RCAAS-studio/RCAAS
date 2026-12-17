@@ -11,17 +11,17 @@
  */
 import 'dotenv/config';
 import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import { DATA_DIR } from '../src/dataDir.js';
+import * as docs from '../src/docStore.js';
 import * as storage from '../src/storage.js';
 import { storageReport } from '../src/routes/storage.js';
 import { assetGraph } from '../src/assetAccess.js';
 import { allAssetRecords } from '../src/assetCatalog.js';
 
-const readDir = async (dir) => {
+/** A collection's documents by name (published versions as <space>@<n>), from files or PostgreSQL (docStore.js). */
+const readDocs = async (...names) => {
   const out = new Map();
-  const names = await fs.readdir(dir).catch((e) => { if (e.code === 'ENOENT') return []; throw e; });
-  for (const name of names.filter((n) => n.endsWith('.json'))) out.set(name.slice(0, -5), JSON.parse(await fs.readFile(path.join(dir, name), 'utf8')));
+  for (const name of names) for (const { key, doc } of await docs.list(name)) out.set(key.join('@'), doc);
   return out;
 };
 const mb = (b) => (b == null ? '?' : `${(b / 1048576).toFixed(1)} MB`);
@@ -29,7 +29,7 @@ const mb = (b) => (b == null ? '?' : `${(b / 1048576).toFixed(1)} MB`);
 const strays = [];
 const [report, graph, records, stored, properties, scenes] = await Promise.all([
   storageReport(), assetGraph(), allAssetRecords(), storage.inventory(strays),
-  readDir(path.join(DATA_DIR, 'properties')), readDir(path.join(DATA_DIR, 'scenes'))
+  readDocs('properties'), readDocs('scenes', 'sceneVersions')
 ]);
 
 const usedBy = (id) => (graph.references.get(id) ?? []).map((s) => `${s.type}:${s.id}`);
@@ -46,8 +46,19 @@ const uploads = [...stored.entries()].map(([id, { files, bytes }]) => ({
   id, files, bytes, project: records.get(id)?.storagePrefix ?? null, status: records.get(id)?.status ?? 'no record',
   uploadedAt: records.get(id)?.createdAt ?? null, usedBy: usedBy(id)
 })).sort((a, b) => b.bytes - a.bytes);
-// a scan a draft or published version points at that storage doesn't hold: that space shows no 3D
-const missing = [...graph.references.entries()].filter(([id]) => !stored.has(id) && !/^(site|brand)_/.test(id)).map(([id, src]) => ({ id, usedBy: src.map((s) => `${s.type}:${s.id}`) }));
+const missing = [];
+for (const [id, sources] of graph.references) {
+  const usedBy = sources.map((s) => `${s.type}:${s.id}`);
+  if (!stored.has(id)) { missing.push({ id, usedBy }); continue; }
+  if (!process.argv.includes('--verify-files')) continue;
+  const files = new Set(await storage.list(id));
+  const expected = new Set([
+    ...sources.flatMap((source) => [...source.ref.paths]),
+    ...Object.keys(records.get(id)?.files ?? {})
+  ]);
+  const missingPaths = [...expected].filter((file) => !files.has(file));
+  if (!files.size || missingPaths.length) missing.push({ id, usedBy, missingPaths });
+}
 
 const inventory = { at: new Date().toISOString(), driver: storage.DRIVER, dataDir: DATA_DIR, totalBytes: report.totalBytes, totalFiles: report.totalFiles,
   projects, orphanSpaces, uploads, unused: report.unused, missing, unfinished: report.unfinished, strays };
@@ -63,6 +74,9 @@ for (const p of projects) {
 if (orphanSpaces.length) console.log(`\nSPACES WITH NO PROJECT: ${orphanSpaces.map((s) => `${s.id} (project ${s.propertyId})`).join(', ')}`);
 console.log(`\nUNUSED UPLOADS (${report.unused.length}, nothing deleted):`);
 for (const u of report.unused) console.log(`  ${u.id}  ${mb(u.bytes)}  ${u.files} files  uploaded ${u.uploadedAt ?? '?'} by ${u.uploadedBy ?? '?'}${u.sameAs.length ? `  SAME FILES AS ${u.sameAs.join(',')}` : ''}`);
-if (missing.length) { console.log(`\nREFERENCED BUT NOT IN STORAGE (these spaces show no 3D):`); for (const m of missing) console.log(`  ${m.id}  used by ${m.usedBy.join(', ')}`); }
+if (missing.length) {
+  console.log('\nMISSING REFERENCED ASSETS OR FILES:');
+  for (const m of missing) console.log(`  ${m.id}  used by ${m.usedBy.join(', ')}${m.missingPaths?.length ? `  missing ${m.missingPaths.join(', ')}` : ''}`);
+}
 if (report.unfinished.length) { console.log(`\nUNFINISHED UPLOADS:`); for (const u of report.unfinished) console.log(`  ${u.id}  sent ${mb(u.stagedBytes)} of ${mb(u.declaredBytes)}  last activity ${u.lastActivityAt}  by ${u.ownerName ?? '?'}`); }
 if (strays.length) { console.log(`\nOBJECTS THAT BELONG TO NO UPLOAD (${strays.length}):`); for (const s of strays.slice(0, 200)) console.log(`  ${s.key}  ${mb(s.bytes)}`); if (strays.length > 200) console.log(`  … ${strays.length - 200} more in --json`); }

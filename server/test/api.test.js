@@ -14,9 +14,27 @@ import http from 'node:http';
 import { siteAllowed, siteOf } from '../src/routes/embed.js';
 import { phoneOf } from '../src/notify.js';
 import { startFakeS3 } from './fakeS3.js';
+import { freshDatabase } from './pgTestDb.js';
+import pg from 'pg';
 
 // api-s3.test.js runs this whole suite again with uploads stored in a (fake) S3 bucket.
 const USE_S3 = process.env.API_TEST_STORAGE === 's3';
+// API_TEST_DOCUMENT_STORE=postgres: projects, spaces, websites and the rest in PostgreSQL (docStore.js).
+const PG_DOCS = process.env.API_TEST_DOCUMENT_STORE === 'postgres';
+if (PG_DOCS && !process.env.API_TEST_DATABASE_URL) throw new Error('API_TEST_DOCUMENT_STORE=postgres needs API_TEST_DATABASE_URL.');
+let testDb = null;
+let docsDb = null;
+/** The stored documents' names in one folder (`scenes`: drafts, and versions as <id>@<n>), wherever they are kept. */
+async function storedNames(dir) {
+  if (!PG_DOCS) return existsSync(path.join(DATA, dir)) ? readdirSync(path.join(DATA, dir)).map((f) => f.replace(/\.json$/, '')) : [];
+  if (dir !== 'scenes') throw new Error(`storedNames: ${dir}`);
+  const { rows } = await docsDb.query("select id as name from app.scenes union all select scene_id || '@' || version from app.scene_versions");
+  return rows.map((r) => r.name);
+}
+async function storedAssetRecord(assetId) {
+  if (!PG_DOCS) return JSON.parse(readFileSync(path.join(DATA, 'asset-records', `${assetId}.json`), 'utf8'));
+  return (await docsDb.query('select doc from app.asset_records where asset_id = $1', [assetId])).rows[0]?.doc;
+}
 const S3 = { bucket: 'test-bucket', accessKeyId: 'test-key', secretAccessKey: 'test-s3-secret' };
 let s3 = null;
 // A port the OS says is free: two suites run side by side, and the server stops
@@ -68,16 +86,20 @@ before(async () => {
   PORT = await freePort();
   BASE = `http://127.0.0.1:${PORT}`;
   if (USE_S3) s3 = await startFakeS3(S3);
+  if (process.env.API_TEST_DATABASE_URL) testDb = await freshDatabase();
+  if (PG_DOCS) { docsDb = new pg.Client({ connectionString: testDb.url }); }
   server = spawn(process.execPath, ['src/index.js'], {
     cwd: path.resolve(import.meta.dirname, '..'),
     env: {
       ...process.env,
+      DOTENV_CONFIG_PATH: path.join(DATA, '.test-env'),
       PORT: String(PORT),
       DATA_DIR: DATA,
       ASSET_DIR: path.join(DATA, 'assets'),
       // Never the database in server/.env: tests create and delete accounts.
-      // Set API_TEST_DATABASE_URL to run them against a throwaway Postgres.
-      DATABASE_URL: process.env.API_TEST_DATABASE_URL || '',
+      // Set API_TEST_DATABASE_URL to run them against a throwaway Postgres (a fresh database each run).
+      DATABASE_URL: testDb?.url || '',
+      DOCUMENT_STORE: PG_DOCS ? 'postgres' : 'files',
       SESSION_SECRET: 'test-secret',
       EDITOR_PASSWORD: 'test-pass',
       EMBED_TOKEN_SECRET: 'test-embed-secret',
@@ -96,7 +118,7 @@ before(async () => {
       ...(s3 ? {
         ASSET_DRIVER: 's3', S3_ENDPOINT: s3.url, S3_BUCKET: S3.bucket, S3_REGION: 'auto',
         S3_ACCESS_KEY_ID: S3.accessKeyId, S3_SECRET_ACCESS_KEY: S3.secretAccessKey
-      } : {})
+      } : { ASSET_DRIVER: 'local' })
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -105,6 +127,7 @@ before(async () => {
     server.stdout.on('data', (d) => { if (/listening/.test(d)) { clearTimeout(t); resolve(); } });
     server.on('exit', (c) => reject(new Error(`server exited ${c}`)));
   });
+  await docsDb?.connect();
   // Once: the login route is rate-limited per IP, as it should be.
   const res = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'test-pass' })
@@ -113,11 +136,13 @@ before(async () => {
   signedIn = res.headers.get('set-cookie').split(';')[0];
 });
 
-after(() => {
+after(async () => {
   mailServer.close();
   textServer.close();
   s3?.close();
   server?.kill();
+  await docsDb?.end();
+  await testDb?.drop();
   rmSync(DATA, { recursive: true, force: true });
 });
 
@@ -551,7 +576,7 @@ test('deleting one space removes its draft and published versions, and keeps the
   assert.equal((await api('DELETE', '/api/scenes/trim-gone')).status, 200);
   assert.equal((await api('GET', '/api/scenes/trim-gone')).status, 404);
   assert.equal((await api('GET', '/api/scenes/trim-gone/published')).status, 404, 'its tour is offline');
-  assert.ok(!readdirSync(path.join(DATA, 'scenes')).some((f) => f.startsWith('trim-gone')), 'no snapshot left behind');
+  assert.ok(!(await storedNames('scenes')).some((f) => f.startsWith('trim-gone')), 'no snapshot left behind');
   assert.ok((await api('GET', '/api/scenes')).json.some((s) => s.id === 'trim-kept'));
   assert.equal((await api('GET', `/api/properties/${pid}`)).status, 200);
   assert.equal((await api('DELETE', '/api/scenes/trim-gone')).status, 404);
@@ -1198,7 +1223,7 @@ test('an asset id can never climb out of the data folder', async () => {
     req.end();
   });
   assert.equal(status, 400);
-  assert.ok(readdirSync(path.join(DATA, 'scenes')).length > 0, 'data folder untouched');
+  assert.ok((await storedNames('scenes')).length > 0, 'data folder untouched');
 
   // The upload steps too (2026-10-06): an asset id of ".." on the chunk route
   // used to write the bytes beside uploads-staging, into the data folder itself.
@@ -1251,6 +1276,34 @@ test('a published space’s picture is a real image link, for lists and link pre
   assert.match(pub.tracks[1].thumb, /^\/api\/scenes\/og-lobby\/published\/thumbs\/vp-b\.jpg\?v=\d+$/);
   assert.deepEqual(Buffer.from(await (await fetch(BASE + pub.tracks[1].thumb)).arrayBuffer()), jpeg);
   assert.equal((await fetch(`${BASE}/api/scenes/og-lobby/published/thumbs/nope.jpg`)).status, 404);
+});
+
+test('uploaded track previews stay private until published and keep the gallery image URL', async () => {
+  signIn();
+  const pid = (await api('POST', '/api/properties', { title: 'Preview Hotel' })).json.id;
+  const scene = sceneDoc('preview-lobby', { propertyId: pid });
+  assert.equal((await api('PUT', '/api/scenes/preview-lobby', scene)).status, 200);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lTZkAAAAASUVORK5CYII=', 'base64');
+  const upload = (auth = true) => fetch(`${BASE}/api/scenes/preview-lobby/track-preview`, {
+    method: 'POST', headers: { 'Content-Type': 'image/png', ...(auth && { Cookie: cookie }) }, body: png
+  });
+  assert.equal((await upload(false)).status, 401);
+  const first = await upload();
+  assert.equal(first.status, 200, await first.clone().text());
+  const { thumb } = await first.json();
+  assert.equal((await (await upload()).json()).thumb, thumb, 'same image reuses the asset');
+  assert.equal((await fetch(BASE + thumb)).status, 404);
+  assert.equal((await api('PUT', '/api/scenes/preview-lobby', { ...scene, tracks: [{ id: 'vp-1', label: 'View', keyframes: [], thumb }] })).status, 200);
+  assert.equal((await fetch(BASE + thumb)).status, 404, 'a saved draft is private');
+  assert.equal((await api('POST', '/api/scenes/preview-lobby/publish')).status, 200);
+  const image = await fetch(`${BASE}/api/gallery/preview-lobby/thumb.jpg`);
+  assert.equal(image.status, 200);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+  const pub = (await api('GET', '/api/scenes/preview-lobby/published')).json;
+  assert.equal(pub.tracks[0].thumb, thumb);
+  if (USE_S3) assert.ok(s3.objects.has(`preview-hotel${thumb.replace('/api', '')}`));
+  assert.equal((await api('POST', '/api/scenes/preview-lobby/unpublish')).status, 200);
+  assert.equal((await fetch(BASE + thumb)).status, 404);
 });
 
 test('a project website: draft, photos, publish, and a public page that only shows its own spaces', async () => {
@@ -2001,7 +2054,7 @@ test('with the cloud driver, uploads really live in the bucket, not on this PC',
   assert.equal(s3.stats.badSignatures, 0, 'every request was signed correctly');
   const keys = [...s3.objects.keys()];
   assert.ok(keys.length > 10, `the bucket holds the suite's uploads (${keys.length} files)`);
-  assert.ok(keys.every((k) => k.startsWith('assets/')), 'all under the assets/ prefix');
+  assert.ok(keys.filter((key) => !key.startsWith('preview-hotel/')).every((key) => key.startsWith('assets/')), 'legacy uploads keep the assets/ prefix');
   assert.ok(!existsSync(path.join(DATA, 'assets')), 'nothing written to the local asset folder');
 });
 
@@ -2045,13 +2098,13 @@ test('a 360 photo is a space: a 2:1 picture in; flat, small and fake pictures re
     b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
     return b;
   };
-  const send = async (name, bytes) => {
+  const send = async (name, bytes, options) => {
     const { json: { assetId } } = await api('POST', '/api/assets');
     const r = await api('PUT', `/api/assets/${assetId}/files/chunk?relPath=${encodeURIComponent(name)}&offset=0`, bytes, { 'Content-Type': 'application/octet-stream' });
     assert.equal(r.status, 200, JSON.stringify(r.json));
-    return { assetId, fin: await api('POST', `/api/assets/${assetId}/finalize?kind=image360`) };
+    return { assetId, fin: await api('POST', `/api/assets/${assetId}/finalize?kind=image360`, options) };
   };
-  const ok = await send('lobby-360.png', png(6080, 3040));
+  const ok = await send('lobby-360.png', png(6080, 3040), { hold: true });
   assert.equal(ok.fin.status, 200, JSON.stringify(ok.fin.json));
   assert.deepEqual([ok.fin.json.format, ok.fin.json.meta, ok.fin.json.width], ['image360', 'lobby-360.png', 6080]);
   const flat = await send('flat.png', png(4000, 3000));
@@ -2063,6 +2116,11 @@ test('a 360 photo is a space: a 2:1 picture in; flat, small and fake pictures re
   // The gallery by project: one entry per project, a scan shown once, a space outside any project on its own
   const a = (await api('POST', '/api/properties', { title: 'Pano Gallery A' })).json.id;
   const b = (await api('POST', '/api/properties', { title: 'Pano Gallery B' })).json.id;
+  assert.equal((await storedAssetRecord(ok.assetId)).status, 'staging', 'the first photo waits for its new project');
+  const stored = await api('POST', `/api/assets/${ok.assetId}/finalize?kind=image360`, { property: a });
+  assert.equal(stored.status, 200, JSON.stringify(stored.json));
+  assert.equal((await storedAssetRecord(ok.assetId)).storagePrefix, 'pano-gallery-a');
+  if (USE_S3) assert.ok(s3.objects.has(`pano-gallery-a/assets/${ok.assetId}/lobby-360.png`));
   const pano = { splat: { format: 'image360', variants: { high: { assetId: ok.assetId, meta: 'lobby-360.png' } } } };
   await api('PUT', '/api/scenes/pano-a-lobby', sceneDoc('pano-a-lobby', { ...pano, propertyId: a, title: 'Lobby' }));
   await api('PUT', '/api/scenes/pano-a-hall', sceneDoc('pano-a-hall', { propertyId: a, title: 'Hall', splat: { format: 'lcc2', variants: { high: { assetId: 'ast_pano_missing', meta: 'meta.lcc2' } } } }));
@@ -2368,7 +2426,7 @@ test('a project keeps one storage prefix: made once, kept on rename, shared by c
   assert.equal(renamed.json.storagePrefix, 'hotel-yak-yeti', 'a rename never moves the storage prefix');
   assert.equal((await api('POST', `/api/properties/${id}/members`, { email: mate.user.email })).status, 200);
 
-  const recordOf = (assetId) => JSON.parse(readFileSync(path.join(DATA, 'asset-records', `${assetId}.json`), 'utf8'));
+  const recordOf = storedAssetRecord;
   const upload = async (body) => {
     const start = await api('POST', '/api/assets', body);
     if (start.status !== 200) return { start };
@@ -2383,7 +2441,7 @@ test('a project keeps one storage prefix: made once, kept on rename, shared by c
   const theirs = await upload({ files, property: id });
   for (const u of [mine, theirs]) {
     assert.equal(u.fin.status, 200, JSON.stringify(u.fin.json));
-    assert.equal(recordOf(u.assetId).storagePrefix, 'hotel-yak-yeti', 'every collaborator files under the same prefix');
+    assert.equal((await recordOf(u.assetId)).storagePrefix, 'hotel-yak-yeti', 'every collaborator files under the same prefix');
     if (USE_S3) assert.ok(s3.objects.has(`hotel-yak-yeti/assets/${u.assetId}/voice.m4a`), [...s3.objects.keys()].join(', '));
     else assert.ok(existsSync(path.join(DATA, 'assets', u.assetId, 'voice.m4a')), 'local disk layout unchanged');
   }
@@ -2401,7 +2459,7 @@ test('a project keeps one storage prefix: made once, kept on rename, shared by c
   // no project named: the legacy folder, as before
   const loose = await upload({ files });
   assert.equal(loose.fin.status, 200);
-  assert.equal(recordOf(loose.assetId).storagePrefix, undefined);
+  assert.equal((await recordOf(loose.assetId)).storagePrefix, undefined);
   if (USE_S3) assert.ok(s3.objects.has(`assets/${loose.assetId}/voice.m4a`));
 
   // deleted and made again under the same name: its old uploads keep the prefix, so the new one is -2

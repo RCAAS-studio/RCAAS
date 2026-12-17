@@ -4,7 +4,7 @@ import { Fragment, useEffect, useReducer, useState } from 'react';
 import { projected } from './hotspotProjector';
 import { hotspotsFor, subscribeDoc } from '../scene/sceneDoc';
 import { SCENE_BY_ID, reachable } from '../scene/scenes';
-import { cardBox, nearestIds, showsCard, NEAR_DISTANCE } from './hotspotLayout';
+import { cardBox, nearestIds, separateMarkers, showsCard, NEAR_DISTANCE } from './hotspotLayout';
 import { apiUrl, resolveAsset, safeUrl, type EventHall, type SiteBooking, type StayRoom } from '../../lib/api';
 import { bookableTable } from '../booking/booking';
 import { playClip, setMuted, stopClip, unlockAudio, useSound } from '../../lib/audio';
@@ -33,7 +33,7 @@ function blurbFor(h: Hotspot): string {
 }
 
 const sig = (list: ProjectedHotspot[]) =>
-  list.map((m) => `${m.id}:${m.x | 0}:${m.y | 0}`).join('|');
+  list.map((m) => `${m.id}:${m.x | 0}:${m.y | 0}:${Math.floor(m.dist * 10)}`).join('|');
 
 interface HotspotMarkersProps {
   sceneId: string;
@@ -65,7 +65,7 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
       raf = requestAnimationFrame(loop);
       if (t - last < 33) return;
       last = t;
-      const next = projected.list.filter((m) => m.onScreen);
+      const next = projected.sceneId === sceneId ? projected.list.filter((m) => m.onScreen) : [];
       const s = sig(next);
       if (s === prevSig) return; // nothing moved -> no re-render
       prevSig = s;
@@ -73,7 +73,7 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [sceneId]);
 
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -86,7 +86,11 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
   };
 
   // Visitors never see a portal to a space that's gone or unpublished: it would do nothing (2026-11-03).
-  const live = mode === 'view' ? marks.filter((m) => { const x = byId.get(m.id); return x?.type !== 'portal' || reachable(x.payload?.sceneId); }) : marks;
+  const current = marks.filter((m) => byId.has(m.id));
+  const live = mode === 'view' ? separateMarkers(current.filter((m) => {
+    const hotspot = byId.get(m.id)!;
+    return hotspot.type !== 'portal' || reachable(hotspot.payload?.sceneId);
+  }), hover) : current;
   const shown = live.filter((m) => mode !== 'edit' || m.id !== moveId).map((m) => {
     const hs = byId.get(m.id);
     const showCard = mode === 'edit' && !moveId && (showsCard(hs?.payload?.reveal, m.dist, carded.has(m.id)) || hover === m.id || m.id === selId);
@@ -110,7 +114,7 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
           return (
             <button
               key={m.id}
-              className={`hs-ring hs-view${named ? ' is-named' : ''}${below ? ' is-below' : ''}`}
+              className={`hs-ring hs-view${named ? ' is-named' : ''}${below ? ' is-below' : ''}${m.dist > 7 ? ' is-distant' : ''}`}
               style={{ transform: `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px) translate(-50%, -50%)` }}
               onClick={() => activate(m.id)}
               onMouseEnter={() => setHover(m.id)}
