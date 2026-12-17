@@ -561,6 +561,19 @@ export interface GalleryProject {
   spaces: { id: string; title: string; thumb: string | null; format: ModelFormat; pending?: boolean }[];
 }
 export const getGalleryProjects = () => request<GalleryProject[]>('/api/gallery/projects');
+
+/** What each kind of space is called, one and many (the gallery cards). */
+export const KIND_WORDS: Record<ModelFormat, [string, string]> = {
+  lcc2: ['3D scan', '3D scans'],
+  glb: ['3D model', '3D models'],
+  video360: ['360° video', '360° videos'],
+  image360: ['360° photo', '360° photos']
+};
+/** { lcc2: 3, image360: 1 } → "3 3D scans · 1 360° photo" */
+export const whatsInside = (formats: GalleryProject['formats']) =>
+  (Object.entries(formats) as [ModelFormat, number][])
+    .map(([f, n]) => `${n} ${(KIND_WORDS[f] ?? ['space', 'spaces'])[n === 1 ? 0 : 1]}`)
+    .join(' · ');
 /** Lists show each space once: a night version is reached from its day space. */
 export const withoutNightVersions = (list: GalleryItem[]) =>
   list.filter((s) => !list.some((d) => d.id !== s.id && d.night === s.id));

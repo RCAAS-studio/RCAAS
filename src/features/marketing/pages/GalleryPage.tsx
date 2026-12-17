@@ -3,9 +3,8 @@ import { motion } from 'framer-motion';
 import { ArrowUpRight, Globe, ImageOff } from 'lucide-react';
 import { RoutePath } from '../types';
 import { pageShellClass } from '../components/ui';
-import { API_BASE_URL, getGalleryProjects, type GalleryProject } from '../../../lib/api';
+import { API_BASE_URL, getGalleryProjects, whatsInside, type GalleryProject } from '../../../lib/api';
 import { projectToursHref, siteHref, tourHref } from '../../../lib/hosts';
-import type { ModelFormat } from '../../../@types/scene.types';
 import { srcSetFor } from '../data/images';
 
 /* /gallery/: one card per project (GET /api/gallery/projects), not one per
@@ -27,18 +26,6 @@ async function clientSites(): Promise<ClientSite[]> {
   const res = await fetch(`${API_BASE_URL}/api/sites`);
   return res.ok ? res.json() : [];
 }
-
-const KIND_WORDS: Record<ModelFormat, [string, string]> = {
-  lcc2: ['3D scan', '3D scans'],
-  glb: ['3D model', '3D models'],
-  video360: ['360° video', '360° videos'],
-  image360: ['360° photo', '360° photos']
-};
-/** { lcc2: 3, image360: 1 } → "3 3D scans · 1 360° photo" */
-const whatsInside = (formats: GalleryProject['formats']) =>
-  (Object.entries(formats) as [ModelFormat, number][])
-    .map(([f, n]) => `${n} ${(KIND_WORDS[f] ?? ['space', 'spaces'])[n === 1 ? 0 : 1]}`)
-    .join(' · ');
 
 /** The cover, or a plain panel that says no picture is ready: never another project's. */
 const Cover: React.FC<{ src: string | null }> = ({ src }) =>

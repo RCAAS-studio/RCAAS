@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { connection } from 'next/server';
-import { API_BASE_URL, SERVER_API_URL, apiUrl, withoutNightVersions, type GalleryItem } from '../../../lib/api';
+import { API_BASE_URL, KIND_WORDS, SERVER_API_URL, apiUrl, withoutNightVersions, type GalleryItem } from '../../../lib/api';
 import { galleryHref, projectToursHref } from '../../../lib/hosts';
 import { EnquiryPanel } from '../../../features/enquiry/EnquiryPanel';
 import type { ProjectTheme } from '../../../@types/config.types';
@@ -17,7 +17,8 @@ import './hub.css';
  * card that walks into the tour, and the enquiry form. Server-rendered, so
  * it's fast and indexable, and it works with no 3D at all (the tour only
  * loads when a visitor picks a space). Rendered per request so a publish or
- * a branding change shows at once.
+ * a branding change shows at once. Redrawn 2026-12-17 (hub.css): an inset photo hero, the
+ * other spaces as a strip on it, numbered space cards, and how to walk the tour.
  */
 
 type Hub = { id: string; address: string; title: string; theme: ProjectTheme; whatsapp: string | null; enquiries: boolean; spaces: GalleryItem[] };
@@ -69,6 +70,11 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
   const ordered = [...open, ...hub.spaces.filter((s) => s.pending)];
   // A plain <a>: the tour holds a page-singleton renderer and wants a full load.
   const walk = (id: string) => `/t/${encodeURIComponent(hub.address)}/${encodeURIComponent(id)}`;
+  const kindOf = (s: GalleryItem) => (s.format && KIND_WORDS[s.format]?.[0]) || '3D space';
+  const metaOf = (s: GalleryItem) => [kindOf(s), s.trackCount ? `${s.trackCount} ${s.trackCount === 1 ? 'view' : 'views'}` : null].filter(Boolean).join(' · ');
+  // the hero's strip: the other open spaces, a way straight into each
+  const strip = open.slice(1, 4);
+  const many = hub.spaces.length > 1;
 
   return (
     <div className="hub" style={{ '--gold': accent, '--gold-ink': inkOn(accent), '--serif': fontFamily(hub.theme.font) } as React.CSSProperties}>
@@ -78,65 +84,149 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
           {logo && <img src={logo} alt="" />}
           <span>{name}</span>
         </span>
-        {first && <a className="hub-btn" href={walk(first.id)}>Take the virtual tour</a>}
+        <nav className="hub-nav" aria-label="Page">
+          {many && <a href="#spaces">Spaces</a>}
+          {first && <a className="hub-btn" href={walk(first.id)}>Take the virtual tour <Arrow /></a>}
+        </nav>
       </header>
 
       <section className="hub-hero">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {first?.thumb && <img className="hub-hero-img" src={apiUrl(first.thumb)!} alt="" />}
-        <div className="hub-hero-shade" aria-hidden />
+        <div className="hub-hero-media" aria-hidden>{first?.thumb && <img src={apiUrl(first.thumb)!} alt="" fetchPriority="high" />}</div>
+        <span className="hub-vf" aria-hidden />
         <div className="hub-hero-text">
-          <p className="hub-kicker">Virtual tour</p>
-          <h1>{name}</h1>
-          <p className="hub-lede">
+          <p className="hub-kicker hub-in" style={{ '--d': '0ms' } as React.CSSProperties}>
+            <span className="hub-dot" aria-hidden />
+            {open.length ? `Virtual tour · ${open.length} ${open.length === 1 ? 'space' : 'spaces'} in 3D` : 'Virtual tour · coming soon'}
+          </p>
+          <h1 className="hub-in" style={{ '--d': '90ms' } as React.CSSProperties}>{name}</h1>
+          <p className="hub-lede hub-in" style={{ '--d': '180ms' } as React.CSSProperties}>
             {open.length
               ? `Walk ${open.length === 1 ? 'the space' : open.length === 2 ? 'both spaces' : `all ${open.length} spaces`} in 3D, from any phone. Ask a question from inside the room.`
               : 'The tour is being prepared. Ask us anything in the meantime.'}
           </p>
-          {first && <a className="hub-btn hub-btn-big" href={walk(first.id)}>Start with {first.title}</a>}
+          {first && (
+            <div className="hub-cta hub-in" style={{ '--d': '270ms' } as React.CSSProperties}>
+              <a className="hub-btn hub-btn-big" href={walk(first.id)}>Start with {first.title} <Arrow /></a>
+              {many && <a className="hub-ghost" href="#spaces">See every space</a>}
+            </div>
+          )}
         </div>
+        {strip.length > 0 && (
+          <div className="hub-strip hub-in" style={{ '--d': '360ms' } as React.CSSProperties}>
+            <p>Or step straight into</p>
+            <ul>
+              {strip.map((s) => (
+                <li key={s.id}>
+                  <a href={walk(s.id)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {s.thumb ? <img src={apiUrl(s.thumb)!} alt="" loading="lazy" decoding="async" /> : <span className="hub-strip-ph" aria-hidden />}
+                    <span><small>{kindOf(s)}</small><strong>{s.title}</strong></span>
+                    <Arrow />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       {hub.spaces.length > 0 && (
-        <section className="hub-spaces" aria-label="Spaces">
-          <h2>Step inside</h2>
-          <ul>
-            {ordered.map((s) => (
-              <li key={s.id}>
-                {s.pending ? (
-                  <div className="hub-card is-pending" aria-label={`${s.title}: coming soon`}>
-                    <span className="hub-card-img"><span aria-hidden>{s.title.trim()[0]}</span></span>
-                    <span className="hub-card-txt">
-                      <span className="hub-card-title">{s.title}</span>
-                      <span className="hub-card-tag">Its 3D capture is still being prepared.</span>
-                      <span className="hub-card-go">Coming soon</span>
-                    </span>
-                  </div>
-                ) : (
-                <a href={walk(s.id)} className="hub-card">
+        <section className="hub-spaces" id="spaces" aria-labelledby="hub-spaces-h">
+          <div className="hub-head hub-reveal">
+            <div>
+              <p className="hub-eyebrow">The spaces</p>
+              <h2 id="hub-spaces-h">Step inside</h2>
+            </div>
+            <p className="hub-sub">{open.length
+              ? "Each space is captured as it really is. Pick one and look around: walk on to the next from inside the tour."
+              : "Each space is listed here as it is captured. Come back soon to walk it in 3D."}</p>
+          </div>
+          <ul className="hub-grid">
+            {ordered.map((s, i) => {
+              const body = (
+                <>
                   <span className="hub-card-img">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {s.thumb ? <img src={apiUrl(s.thumb)!} alt="" loading="lazy" /> : <span aria-hidden>{s.title.trim()[0]}</span>}
+                    {s.thumb && !s.pending ? <img src={apiUrl(s.thumb)!} alt="" loading="lazy" decoding="async" /> : <span className="hub-ph" aria-hidden>{s.title.trim()[0]}</span>}
+                    <span className="hub-num">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="hub-vf hub-vf-card" aria-hidden />
                   </span>
                   <span className="hub-card-txt">
+                    <span className="hub-card-meta">{metaOf(s)}</span>
                     <span className="hub-card-title">{s.title}</span>
-                    {s.tagline && <span className="hub-card-tag">{s.tagline}</span>}
-                    <span className="hub-card-go">Walk in</span>
+                    {s.pending
+                      ? <span className="hub-card-tag">Its 3D capture is still being prepared.</span>
+                      : s.tagline && <span className="hub-card-tag">{s.tagline}</span>}
+                    <span className="hub-card-go">{s.pending ? 'Coming soon' : <>Walk in <Arrow /></>}</span>
                   </span>
-                </a>
-                )}
-              </li>
-            ))}
+                </>
+              );
+              return (
+                <li key={s.id} className="hub-reveal">
+                  {s.pending
+                    ? <div className="hub-card is-pending" aria-label={`${s.title}: coming soon`}>{body}</div>
+                    : <a href={walk(s.id)} className="hub-card">{body}</a>}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
 
+      {open.length > 0 && (
+        <section className="hub-how hub-reveal" aria-label="How the tour works">
+          <ol>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3v18M3 12h18M12 3 9 6m3-3 3 3M12 21l-3-3m3 3 3-3M3 12l3-3m-3 3 3 3M21 12l-3-3m3 3-3 3" /></svg>
+              <strong>Drag to look around</strong>
+              <span>Swipe on a phone, or drag with the mouse on a computer.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden><rect x="3" y="5" width="7" height="6" rx="1.5" /><rect x="14" y="5" width="7" height="6" rx="1.5" /><rect x="3" y="14" width="7" height="6" rx="1.5" /><rect x="14" y="14" width="7" height="6" rx="1.5" /></svg>
+              <strong>Move from view to view</strong>
+              <span>Pick a view along the bottom of the tour, or walk freely.</span>
+            </li>
+            {hub.enquiries ? (
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9.5h8M8 12.5h5" /></svg>
+                <strong>Ask from inside</strong>
+                <span>Send a question from the room you are standing in.</span>
+              </li>
+            ) : (
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></svg>
+                <strong>Nothing to install</strong>
+                <span>It opens in the browser, on any phone or computer.</span>
+              </li>
+            )}
+          </ol>
+        </section>
+      )}
+
       <footer className="hub-foot">
-        <span>Virtual tour by <a href={`${SITE_URL}/`}>RCAAS.tech</a> · <a href={galleryHref()}>More tours</a></span>
+        <span className="hub-foot-brand">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {logo && <img src={logo} alt="" />}
+          <span>{name}</span>
+        </span>
+        <nav aria-label="More">
+          {first && <a href={walk(first.id)}>Start the tour</a>}
+          <a href={galleryHref()}>More tours</a>
+        </nav>
+        <a className="hub-by" href={`${SITE_URL}/`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/favicon.png" alt="" width={16} height={16} />
+          Virtual tour by RCAAS.tech
+        </a>
       </footer>
 
       {/* the enquiry form, working with no 3D on the page at all */}
       <EnquiryPanel sceneId="hub" sceneName={`${name} (project page)`} propertyId={hub.id} label={`Ask ${name}`} whatsapp={hub.whatsapp} enquiries={hub.enquiries} />
     </div>
   );
+}
+
+function Arrow() {
+  return <svg className="hub-arrow" viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
