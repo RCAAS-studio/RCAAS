@@ -11,6 +11,35 @@ const api = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000');
 // the public pages only, since Pages can't run the API or a Node server.
 const staticExport = !!process.env.NEXT_OUTPUT_EXPORT;
 
+/**
+ * The tours and client-website hosts' pages, served by other paths: tours.rcaas.tech/ is /t, its
+ * /<project>[/<space>] is /t/…, <project>.sites…/[<space>] is /s/<project>/…. src/lib/hosts.ts routeFor()
+ * decides (src/proxy.ts applies its redirects and 404s and passes these on); they are rewritten here, in
+ * Next's router, because a rewrite from the proxy fails behind IIS (see proxy.ts). Each rule rewrites
+ * exactly what routeFor() does (test/hosts.test.mjs); /api/… never reaches the proxy, so it is left out.
+ * Read when the build is made, like the proxy's own settings.
+ */
+function hostRewrites() {
+  const url = (s?: string) => { try { return s ? new URL(s) : null; } catch { return null; } };
+  const site = url(process.env.NEXT_PUBLIC_SITE_URL), studio = url(process.env.NEXT_PUBLIC_STUDIO_URL), tours = url(process.env.NEXT_PUBLIC_TOURS_URL);
+  if (!studio || !tours || studio.hostname === site?.hostname) return [];
+  const re = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const seg = '[A-Za-z0-9-]+';
+  const onTours = [{ type: 'host' as const, value: re(tours.hostname) }];
+  const rules = [
+    { source: '/', has: onTours, destination: '/t' },
+    // ($ is the end of the whole path here, so the second rule looks for the slash)
+    { source: `/:a((?!(?:t|tour)$)${seg})`, has: onTours, destination: '/t/:a' },
+    { source: `/:a((?!(?:t|api)/)${seg})/:b(${seg})`, has: onTours, destination: '/t/:a/:b' }
+  ];
+  const sites = (process.env.NEXT_PUBLIC_SITES_DOMAIN || '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+  if (sites) {
+    const onSite = [{ type: 'host' as const, value: `(?<slug>[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.${re(sites)}` }];
+    rules.push({ source: '/', has: onSite, destination: '/s/:slug' }, { source: `/:a((?!s$|tour$)${seg})`, has: onSite, destination: '/s/:slug/:a' });
+  }
+  return rules;
+}
+
 const nextConfig: NextConfig = {
   basePath,
   // Read by the schema.org URLs so they take the same slash form as each page's canonical link.
@@ -23,7 +52,7 @@ const nextConfig: NextConfig = {
   ...(staticExport ? {} : {
     async rewrites() {
       const target = (process.env.API_INTERNAL_URL || api.origin).replace(/\/$/, '');
-      return [{ source: '/api/:path*', destination: `${target}/api/:path*` }];
+      return { beforeFiles: hostRewrites(), afterFiles: [{ source: '/api/:path*', destination: `${target}/api/:path*` }], fallback: [] };
     }
   }),
 

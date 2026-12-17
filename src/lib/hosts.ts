@@ -9,7 +9,8 @@
  * Each part turns on with its setting: NEXT_PUBLIC_STUDIO_URL moves the studio; with it,
  * NEXT_PUBLIC_TOURS_URL moves the tours (2026-12-09: tours.rcaas.tech without client-website
  * hosts); NEXT_PUBLIC_SITES_DOMAIN as well moves client websites. With none set everything stays
- * on one origin, exactly as before (development, the GitHub Pages copy, a single-host deploy). src/proxy.ts applies routeFor(); the *Href builders write links for the
+ * on one origin, exactly as before (development, the GitHub Pages copy, a single-host deploy). src/proxy.ts applies routeFor()
+ * (its 'rewrite' paths are rewritten by next.config.mts hostRewrites(): change both together); the *Href builders write links for the
  * right host. The reverse proxy (Caddy/IIS) must pass the visitor's Host header through and send
  * /api/* to the API on every one of these hosts.
  */

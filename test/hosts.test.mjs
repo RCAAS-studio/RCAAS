@@ -1,7 +1,7 @@
 // Host routing (src/lib/hosts.ts, applied by src/proxy.ts): Phase 01.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { existsSync } from 'node:fs';
 
 // The application uses bundler-style extensionless TypeScript imports.
@@ -169,6 +169,47 @@ test('every redirect lands where it is served: one move, never a loop', () => {
     const second = go(u.host, u.pathname, u.search);
     assert.notEqual(second.type, 'redirect', `${host}${path} → ${first.url} → ${second.url}`);
     assert.notEqual(second.type, 'notFound', `${host}${path} → ${first.url} is not served`);
+  }
+});
+
+test('next.config.mts rewrites the tours and website hosts where routeFor() says to, in Next\'s router', async () => {
+  // The proxy passes a 'rewrite' on (a rewrite made there 500s behind IIS ARR: see src/proxy.ts), so these
+  // rules must rewrite the same paths, run through Next's own matching as its router runs them.
+  const require = createRequire(import.meta.url);
+  const { buildCustomRoute } = require('next/dist/server/lib/router-utils/filesystem.js');
+  const { matchHas, prepareDestination } = require('next/dist/shared/lib/router/utils/prepare-destination.js');
+  const { default: nextConfig } = await import('../next.config.mts');
+  const rewriter = (rules) => (host, path) => {
+    for (const r of rules.map((rule) => buildCustomRoute('before_files_rewrite', rule))) {
+      let params = r.match(path);
+      if (params && r.has) {
+        const fromHas = matchHas({ headers: { host } }, {}, r.has, r.missing);
+        params = fromHas && { ...params, ...fromHas };
+      }
+      if (params) return prepareDestination({ appendParamsToQuery: true, destination: r.destination, params, query: {} }).parsedDestination.pathname;
+    }
+    return null;
+  };
+  const hosts = ['tours.rcaas.tech', 'Tours.RCAAS.tech:443', 'rcaas.tech', 'www.rcaas.tech', 'studio.rcaas.tech', 'basera.sites.rcaas.tech', 'localhost:3000', 'evil.test'];
+  const paths = ['/', '/basera', '/basera/lobby', '/t', '/t/basera', '/t/basera/lobby', '/tour', '/tour/x', '/s', '/s/basera', '/s/basera/lobby',
+    '/gallery', '/studio', '/studio/basera', '/login', '/about', '/api', '/bar', '/a/b/c'];
+  const sites = process.env.NEXT_PUBLIC_SITES_DOMAIN;
+  try {
+    for (const [c, domain] of [[cfg, sites], [hostConfig({ site: 'https://rcaas.tech', studio: 'https://studio.rcaas.tech', tours: 'https://tours.rcaas.tech' }), '']]) {
+      process.env.NEXT_PUBLIC_SITES_DOMAIN = domain;
+      const rewritten = rewriter((await nextConfig.rewrites()).beforeFiles);
+      for (const host of hosts) {
+        for (const path of paths) {
+          const want = routeFor(c, host, path);
+          // a redirect or 404 is answered by the proxy itself; the router never sees the path
+          if (want.type === 'rewrite' || want.type === 'next') assert.equal(rewritten(host, path), want.type === 'rewrite' ? want.path : null, `${domain || 'no sites'}: ${host}${path}`);
+        }
+        // never shown to the proxy (its matcher): left alone on every host
+        for (const path of ['/api/health', '/api/gallery/projects', '/_next/static/x.js', '/favicon.png']) assert.equal(rewritten(host, path), null, `${host}${path}`);
+      }
+    }
+  } finally {
+    process.env.NEXT_PUBLIC_SITES_DOMAIN = sites;
   }
 });
 
