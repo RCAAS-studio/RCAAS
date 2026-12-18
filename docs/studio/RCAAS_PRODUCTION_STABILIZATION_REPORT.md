@@ -8,7 +8,7 @@
 - **The Basera picture report was not reproduced.** Every gallery picture and every Basera track picture answers 200 with a real JPEG on all three hosts. Basera's published documents have the same shape as Chilancho's, which the report says works. The exact page, URL or screenshot is needed to go further (manual test M1).
 - **Old documents still work with the new code.** A new test writes projects, spaces and published snapshots in the shape eb3129a wrote them. It confirms they list, show their pictures, open and save without losing unknown fields, and that publishing again leaves older snapshots byte for byte.
 - **Design work from the additional requirements is in:** one navigation bar shared by rcaas.tech and the tours pages; no more XGRIDS viewer links or promotional text on public pages (they open the RCAAS-hosted Chilancho tour); a race in a phone browser test fixed without loosening it.
-- **No P0 found in the code.** One P1 remains, and it is operational: the old front end is live. Rebuilding the web clears it.
+- **No P0 found in the code.** After this report was first written, the new web build went live with two script files missing on the server (R12, P0): the site renders but nothing interactive runs, and the Studio stays on "Checking your session…". It is a server-side file problem (section 10.1), not a code fault. The build now fails when its output is incomplete, so a build like that can't be put live again unnoticed.
 - **Pushing `main` deploys only the GitHub Pages marketing copy.** It does not touch the Studio, the tours or the API (section 9).
 
 ## 2. Production as found (public GET requests only)
@@ -38,6 +38,8 @@ Status categories follow section 28 of the brief: **L** fixed and verified local
 | R8 | P3 | Caching | Day-long Cloudflare copies of picture URLs that the current code marks `no-cache` | section 2 | Check Cloudflare cache rules for `/api/*`; never add a blanket cache rule for assets (draft privacy and unpublish depend on it) | D (owner) |
 | R9 | P3 | Repository | 30 Studio screenshots in the public repo (`docs/studio/screenshots/`) show real Basera imagery (already public on its tour) and the Madan Ashrit project name; a synthetic account, no emails or secrets | `git ls-files` | Not deleted. Keep or remove: the owner's call (history keeps them either way) | D (owner) |
 | R10 | P3 | Tests | "Encountered a script tag" warning, 4 times per browser run | present on the baseline before any change | Not changed | D |
+| R12 | P0 | Production web | After the new build went live, two of its chunks are missing on the server: every page renders, nothing interactive runs; the Studio stays on "Checking your session…" | public GETs: both chunks 404 from Next, the build's other ~100 scripts 200 | Roll the web back (section 10); check Defender (section 10.1). The build now refuses such a gap (`scripts/check-build.mjs` in postbuild) | B, M |
+| R13 | P1 | Hosting (IIS) | Every redirect to another host arrives with the host swapped back to the one requested: `rcaas.tech/login` and `/studio` redirect to themselves (a loop), `rcaas.tech/t/baseras` lands on `rcaas.tech/baseras` (404), `/gallery` on `rcaas.tech/` | public GETs; the same build sends them to the right hosts locally, with nothing in front of Next | Turn off IIS ARR's host rewriting in response headers (section 10.2). A server setting: not changed | B, M |
 | R11 | P3 | Tests | On Windows, Playwright kills its test server without cleanup, leaving `qa-bug-hunt/.browser-fixture-*` copies | known since 10 December | This session's copies removed by hand (junctions unlinked first) | D |
 
 **§24 unfinished-work audit.** No `TODO` or `FIXME` in `src/` or `server/src/`. The remaining `[[TBI]]`/`[[TBC]]` markers are on noindex drafts (Privacy, Terms) and in About and Contact fields that wait for the owner. The postbuild gate (`scripts/check-placeholders.mjs`) refuses any marker on an indexable page, and passed (40 indexable of 52 pages). The `[scene]`, `[tier]` and `[walker]` console lines are deliberate diagnostics. Nothing was changed on the strength of this audit.
@@ -242,7 +244,13 @@ Start-Sleep 5; Invoke-RestMethod http://127.0.0.1:4000/api/health
 Set-Location 'C:\Users\Administrator\Desktop\RCAAS'; $env:NEXT_DIST_DIR = '.next-new'; $env:NODE_OPTIONS = '--max-old-space-size=2048'; npm run build; Remove-Item Env:NEXT_DIST_DIR, Env:NODE_OPTIONS
 ```
 
-The build must end with `check-placeholders: … no unresolved placeholders.` If it fails, the live site is untouched: delete `.next-new` and stop here.
+The build must end with `check-placeholders: … no unresolved placeholders.` and `check-build: all … scripts and stylesheets the build refers to are on disk.` If it fails, the live site is untouched: delete `.next-new` and stop here. Antivirus can remove a file a little after it was written, so check the build again right before the swap (it reads only):
+
+```powershell
+node 'C:\Users\Administrator\Desktop\RCAAS\scripts\check-build.mjs' 'C:\Users\Administrator\Desktop\RCAAS\.next-new'
+```
+
+If it lists missing files, do not swap: see section 10.1.
 
 ```powershell
 Stop-ScheduledTask -TaskName 'RCAAS-Frontend'
@@ -278,7 +286,42 @@ node 'C:\Users\Administrator\Desktop\RCAAS\server\scripts\compare-gallery.js' 'C
 foreach ($u in 'https://rcaas.tech/','https://rcaas.tech/gallery','https://studio.rcaas.tech/login','https://tours.rcaas.tech/baseras','https://tours.rcaas.tech/chilancho-stupa') { curl.exe -s -o NUL -w "$u %{http_code} %{redirect_url}`n" $u }
 ```
 
-Expected: `True`; "no structural change"; 200 for the pages and one 307 for `/gallery` to `https://tours.rcaas.tech/`. Then run the manual tests in section 11.
+```powershell
+$p = (Invoke-WebRequest -UseBasicParsing 'https://studio.rcaas.tech/login').Content; [regex]::Matches($p, '/_next/static/[^"\\]+\.js') | ForEach-Object Value | Sort-Object -Unique | ForEach-Object { $u = "https://studio.rcaas.tech$_"; try { $null = Invoke-WebRequest -UseBasicParsing $u } catch { "MISSING $u" } }; 'scripts checked'
+```
+
+Expected: `True`; "no structural change"; only `scripts checked` (no `MISSING` line); 200 for the pages and one 307 for `/gallery` to `https://tours.rcaas.tech/`. Then run the manual tests in section 11.
+
+### 10.1 Studio stuck on "Checking your session…" (production, 18 December 2026)
+
+That text is the server-rendered placeholder; it stays when the page's JavaScript can't load. After the new build went live, every page referenced `chunks/3794-38be07caf1bcc22a.js` and `chunks/7529-c0f0073ad2bb8d2b.js`, and both answered 404 from Next itself, while the other ~100 scripts of the same build (`5Gia91QVtVvydfKsXFano`) were served. So the whole site rendered but nothing interactive ran: the Studio, sign-in, the menu and forms. Sign-in itself was fine (`/api/auth/session` answered in 0.1 s). Exactly two files gone from an otherwise complete build points at antivirus removing them as they were written, not an interrupted copy. `next build` reported success; the build now also runs `scripts/check-build.mjs`, which fails on such a gap.
+
+Read-only checks on the VPS:
+
+```powershell
+node 'C:\Users\Administrator\Desktop\RCAAS\scripts\check-build.mjs' 'C:\Users\Administrator\Desktop\RCAAS\.next'
+```
+```powershell
+Get-MpThreatDetection | Sort-Object InitialDetectionTime -Descending | Select-Object -First 10 InitialDetectionTime,ThreatID,Resources | Format-List
+```
+
+To restore service at once, roll the web back (below): the previous build worked with the new API. If Defender lists files under the checkout's `.next` folders, a rebuild would be removed the same way (a chunk's name is its content hash, and the content doesn't change), so restore them or exclude that one folder first: a server security setting, the owner's decision. With no detection, rebuild into `.next-new`, check it as above, then swap.
+
+### 10.2 Redirects to another host come back to the same host (IIS ARR)
+
+Through Cloudflare and IIS, `rcaas.tech/login` answers `307 Location: https://rcaas.tech/login` (itself), where Next sends `https://studio.rcaas.tech/login`; the same for `/studio`, `/tour`, `/gallery` and old `/t/<project>` links, on every host. Locally the same build sends each to the right host, so the host is replaced in front of Next: IIS ARR's *Reverse rewrite host in response headers*, on by default. Everything RCAAS redirects to is either relative or a configured public origin (`src/lib/hosts.ts`, `src/proxy.ts`, the API's relative picture redirects), so nothing in RCAAS relies on that rewriting. Read-only check:
+
+```powershell
+& "$env:windir\system32\inetsrv\appcmd.exe" list config -section:system.webServer/proxy
+```
+
+If it shows `reverseRewriteHostInResponseHeaders="true"` (or doesn't list it, which means true), this turns it off. It is a server-wide IIS setting: check any other site this IIS proxies first. The owner's decision:
+
+```powershell
+& "$env:windir\system32\inetsrv\appcmd.exe" set config -section:system.webServer/proxy /reverseRewriteHostInResponseHeaders:"False" /commit:apphost
+```
+
+Then `curl.exe -s -o NUL -w "%{redirect_url}" https://rcaas.tech/login` should print `https://studio.rcaas.tech/login`.
 
 **Rollback (web):**
 
@@ -330,7 +373,7 @@ Use only the owner account for signed-in checks. Use synthetic accounts for othe
 | Fixed and verified locally | R2 (test race), R4, R5; legacy-document compatibility; gallery comparison tool; every check in section 5 |
 | Verified through CI | pending the push of this commit; see the Actions run for it |
 | Needs manual production testing | R1 after the deploy, R3/M1, M2 to M7 |
-| Deployment blockers | the old front end must be rebuilt (R1); the API must be deployed before the web (R7) |
+| Deployment blockers | the live build is missing two files (R12): roll back, find the cause, rebuild and check before the swap; cross-host redirects are rewritten by IIS (R13); the API must be deployed before the web (R7) |
 | Deferred or the owner's decision | R6 (secret rotation settings), R8 (Cloudflare cache rules), R9 (screenshots in the public repo), R10, R11; Firefox/WebKit and a real phone and GPU |
 
 After this, feature freeze (section 29): only fixes found by the tests in section 11.
