@@ -104,6 +104,42 @@ test('finalize is a job: progress says "processing", a failed job throws its own
   assert.ok(phases.includes('uploading') && phases.at(-1) === 'processing', phases.join());
 });
 
+test('pausing while finalization runs recovers the ready asset without creating or sending it again', async t => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  t.after(() => { delete globalThis.localStorage; });
+  t.mock.method(globalThis, 'setTimeout', (fn) => { fn(); return 0; });
+  const api = fakeApi(t);
+  const files = [
+    { relPath: 'Lobby.lcc2', file: new File(['{}'], 'Lobby.lcc2') },
+    { relPath: 'data/0.bin', file: new File(['bytes'], '0.bin') }
+  ];
+  const controller = new AbortController();
+  await assert.rejects(uploadVariant(files, (p) => {
+    if (p.phase === 'processing') controller.abort();
+  }, { signal: controller.signal }), { name: 'AbortError' });
+
+  const id = rememberedUpload(await uploadFingerprint(files));
+  assert.equal(id, 'ast_fake1');
+  const sent = [];
+  const json = (value, status = 200) => new Response(JSON.stringify(value), { status });
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const { pathname } = new URL(String(url));
+    sent.push([options.method ?? 'GET', pathname]);
+    if (pathname.endsWith('/files')) return json({ error: 'Staging has been removed.' }, 404);
+    if (pathname.endsWith('/finalize')) return json({ status: 'ready', result: { assetId: id } });
+    return json({ error: 'Unexpected request.' }, 500);
+  });
+  assert.equal((await uploadVariant(files, () => {})).assetId, id);
+  assert.deepEqual(sent, [
+    ['POST', '/api/assets/ast_fake1/files'],
+    ['GET', '/api/assets/ast_fake1/finalize'],
+    ['POST', '/api/assets/ast_fake1/finalize']
+  ]);
+  assert.equal(rememberedUpload(await uploadFingerprint(files)), null);
+  assert.equal(api.log.filter((entry) => entry === 'POST /api/assets').length, 1);
+});
+
 test('New project dialog: a held upload is only checked, then storeInProject files it in the project', async t => {
   const store = new Map();
   globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };

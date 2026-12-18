@@ -4,7 +4,7 @@ import { Fragment, useEffect, useReducer, useState } from 'react';
 import { projected } from './hotspotProjector';
 import { hotspotsFor, subscribeDoc } from '../scene/sceneDoc';
 import { SCENE_BY_ID, reachable } from '../scene/scenes';
-import { cardBox, nearestIds, showsCard, NEAR_DISTANCE } from './hotspotLayout';
+import { cardBox, separateMarkers, showsCard, NEAR_DISTANCE } from './hotspotLayout';
 import { apiUrl, resolveAsset, safeUrl, type EventHall, type SiteBooking, type StayRoom } from '../../lib/api';
 import { bookableTable } from '../booking/booking';
 import { playClip, setMuted, stopClip, unlockAudio, useSound } from '../../lib/audio';
@@ -14,8 +14,6 @@ import { HotspotIcon } from './HotspotIcon';
 import { localized } from './localized';
 import './hotspots.css';
 
-/** How many hotspots show their card at once; the rest are rings until hovered. */
-const CARDS_AT_ONCE = 4; // the studio's cards; visitors get labels (below)
 /** A marker this close to the middle of the screen is what the visitor is looking at: its name shows. */
 const AIM_PX = 90;
 
@@ -33,15 +31,18 @@ function blurbFor(h: Hotspot): string {
 }
 
 const sig = (list: ProjectedHotspot[]) =>
-  list.map((m) => `${m.id}:${m.x | 0}:${m.y | 0}`).join('|');
+  list.map((m) => `${m.id}:${m.x | 0}:${m.y | 0}:${Math.floor(m.dist * 10)}`).join('|');
 
 interface HotspotMarkersProps {
   sceneId: string;
   mode?: 'view' | 'edit';
   selId?: string;
+  /** The studio's group selection (2026-12-18): drawn selected too. */
+  selIds?: string[];
   moveId?: string;
   moveDragging?: boolean;
-  onSelect?: (id: string) => void;
+  /** The studio: `additive` when Ctrl, ⌘ or Shift was held (add to or take from a group). */
+  onSelect?: (id: string, additive?: boolean) => void;
   onOpen?: (id: string) => void;
 }
 
@@ -52,7 +53,7 @@ interface HotspotMarkersProps {
  * it only reads the per-frame screen projection (hotspotProjector.ts).
  * Shared by the tour (tap = open) and the studio (tap = select).
  */
-export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDragging = false, onSelect, onOpen }: HotspotMarkersProps) {
+export function HotspotMarkers({ sceneId, mode = 'view', selId, selIds, moveId, moveDragging = false, onSelect, onOpen }: HotspotMarkersProps) {
   const [marks, setMarks] = useState<ProjectedHotspot[]>([]);
   const [hover, setHover] = useState<string | null>(null);
   const [, bump] = useReducer((n) => n + 1, 0);
@@ -65,7 +66,7 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
       raf = requestAnimationFrame(loop);
       if (t - last < 33) return;
       last = t;
-      const next = projected.list.filter((m) => m.onScreen);
+      const next = projected.sceneId === sceneId ? projected.list.filter((m) => m.onScreen) : [];
       const s = sig(next);
       if (s === prevSig) return; // nothing moved -> no re-render
       prevSig = s;
@@ -73,23 +74,28 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [sceneId]);
 
   const w = window.innerWidth;
   const h = window.innerHeight;
   const byId = new Map(hotspotsFor(sceneId).map((x) => [x.id, mode === 'view' ? localized(x, lang) : x]));
-  const carded = nearestIds(marks, CARDS_AT_ONCE);
-  const activate = (id: string) => {
-    if (mode === 'edit') { onSelect?.(id); return; }
+  const activate = (id: string, e?: React.MouseEvent) => {
+    if (mode === 'edit') { onSelect?.(id, !!e && (e.ctrlKey || e.metaKey || e.shiftKey)); return; }
     unlockAudio(); // still inside the tap, so iOS will let the clip play
     onOpen?.(id);
   };
 
   // Visitors never see a portal to a space that's gone or unpublished: it would do nothing (2026-11-03).
-  const live = mode === 'view' ? marks.filter((m) => { const x = byId.get(m.id); return x?.type !== 'portal' || reachable(x.payload?.sceneId); }) : marks;
+  const current = marks.filter((m) => byId.has(m.id));
+  const live = mode === 'view' ? separateMarkers(current.filter((m) => {
+    const hotspot = byId.get(m.id)!;
+    return hotspot.type !== 'portal' || reachable(hotspot.payload?.sceneId);
+  }), hover) : current;
   const shown = live.filter((m) => mode !== 'edit' || m.id !== moveId).map((m) => {
     const hs = byId.get(m.id);
-    const showCard = mode === 'edit' && !moveId && (showsCard(hs?.payload?.reveal, m.dist, carded.has(m.id)) || hover === m.id || m.id === selId);
+    // The studio (2026-12-18): a card only when hovered, selected or set to show (reveal), so
+    // nearby cards no longer pile over each other and the room; every ring stays clickable.
+    const showCard = mode === 'edit' && !moveId && (showsCard(hs?.payload?.reveal, m.dist, false) || hover === m.id || m.id === selId);
     return { m, hs, box: showCard ? cardBox(m.x, m.y, w, h) : null };
   });
 
@@ -110,7 +116,7 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
           return (
             <button
               key={m.id}
-              className={`hs-ring hs-view${named ? ' is-named' : ''}${below ? ' is-below' : ''}`}
+              className={`hs-ring hs-view${named ? ' is-named' : ''}${below ? ' is-below' : ''}${m.dist > 7 ? ' is-distant' : ''}`}
               style={{ transform: `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px) translate(-50%, -50%)` }}
               onClick={() => activate(m.id)}
               onMouseEnter={() => setHover(m.id)}
@@ -137,7 +143,7 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
       </svg>
 
       {shown.map(({ m, hs, box }) => {
-        const sel = mode === 'edit' && m.id === selId;
+        const sel = mode === 'edit' && (m.id === selId || !!selIds?.includes(m.id));
         const p = hs?.payload ?? {};
         const thumb = hs?.type === 'image' ? resolveAsset(p.url) : null;
         const blurb = hs ? blurbFor(hs) : '';
@@ -146,7 +152,7 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
             <button
               className={`hs-ring ${sel ? 'hs-sel' : ''}`}
               style={{ transform: `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px) translate(-50%, -50%)`, pointerEvents: moveDragging ? 'none' : undefined }}
-              onClick={() => activate(m.id)}
+              onClick={(e) => activate(m.id, e)}
               onMouseEnter={() => setHover(m.id)}
               onMouseLeave={() => setHover((v) => (v === m.id ? null : v))}
               aria-label={hs?.label ?? m.label}
@@ -158,7 +164,7 @@ export function HotspotMarkers({ sceneId, mode = 'view', selId, moveId, moveDrag
               <button
                 className={`hs-card ${sel ? 'hs-sel' : ''}`}
                 style={{ transform: `translate(${box.left.toFixed(1)}px, ${box.top.toFixed(1)}px)` }}
-                onClick={() => activate(m.id)}
+                onClick={(e) => activate(m.id, e)}
                 onMouseEnter={() => setHover(m.id)}
                 onMouseLeave={() => setHover((v) => (v === m.id ? null : v))}
               >

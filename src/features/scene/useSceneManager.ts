@@ -23,6 +23,7 @@ interface SceneEntry {
   mesh: THREE.Object3D | null;
   state: 'loading' | 'ready' | 'error';
   t0: number;
+  abort: AbortController;
   loadMs?: number;
   unitScale?: number;
 }
@@ -109,6 +110,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
   const [activeId, setActiveId] = useState(firstScene);
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState(0);
+  const [decoding, setDecoding] = useState(false);
   const [ready, setReady] = useState(false);
   // The last load failed (missing files, a network error). The viewer keeps
   // its chrome up so the visitor can pick another space instead of staring
@@ -138,6 +140,8 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
 
       // Tear down the previous scene first — one renderer at a time.
       const prev = current.current;
+      current.current = null;
+      prev?.abort.abort();
       if (prev?.kind === 'mesh') {
         prev.renderer?.dispose();
       } else if (prev?.renderer) {
@@ -148,7 +152,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
       }
 
       const kind = isMeshFormat(conf.format) ? 'mesh' : 'lcc';
-      const entry: SceneEntry = { id: sceneId, kind, renderer: null, mesh: null, state: 'loading', t0: performance.now() };
+      const entry: SceneEntry = { id: sceneId, kind, renderer: null, mesh: null, state: 'loading', t0: performance.now(), abort: new AbortController() };
       current.current = entry;
 
       setActiveId(sceneId);
@@ -158,6 +162,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
       setFailReason(null);
       setLoading(true);
       setProgress(0);
+      setDecoding(false);
 
       const tier = tierRef.current;
       // Loading the same space again (nothing does since quality changes stopped
@@ -166,7 +171,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
       tuneCameraForRoom(camera, { outdoor: !!conf.outdoor, tier });
 
       const onLoaded = (mesh: THREE.Object3D) => {
-        if (current.current !== entry) return; // superseded mid-load
+        if (current.current !== entry || entry.state !== 'loading') return;
         entry.mesh = mesh;
         entry.state = 'ready';
         entry.loadMs = Math.round(performance.now() - entry.t0);
@@ -224,6 +229,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
           );
         }
         setProgress(1);
+        setDecoding(false);
         setUnitScale(u);
         // The author's collision boxes join the scan's own collision here, once.
         setRenderer(withColliders(entry.renderer, () => collidersFor(sceneId)));
@@ -231,17 +237,19 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         setLoading(false);
       };
       const onProgress = (p: number) => {
-        if (current.current === entry) setProgress(p);
+        if (current.current === entry && entry.state === 'loading' && Number.isFinite(p)) {
+          setProgress((value) => Math.max(value, Math.min(1, p)));
+        }
       };
       const onError = () => {
-        if (current.current !== entry) return;
+        if (current.current !== entry || entry.state !== 'loading') return;
         entry.state = 'error';
         setFailReason('error');
         setFailed(true);
         setLoading(false);
         console.error(`[scene] "${sceneId}" failed to load — ${metaPath(sceneId, tier)}`);
         // Its file missing reads differently from a network error: ask the server once.
-        fetch(metaPath(sceneId, tier), { method: 'HEAD', credentials: 'include' })
+        fetch(metaPath(sceneId, tier), { method: 'HEAD', credentials: 'include', signal: entry.abort.signal })
           .then((r) => { if (current.current === entry && r.status === 404) setFailReason('missing'); })
           .catch(() => { /* offline: an error it is */ });
       };
@@ -251,10 +259,13 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
         // (meshModel.ts); a 360 video, the same handle (panoModel.ts). Imported
         // on demand so LCC spaces never load either.
         (conf.format === 'video360'
-          ? import('./panoModel').then(({ loadPanoVideo }) => loadPanoVideo(metaPath(sceneId, tier), onProgress))
+          ? import('./panoModel').then(({ loadPanoVideo }) => loadPanoVideo(metaPath(sceneId, tier), entry.abort.signal))
           : conf.format === 'image360'
           // no wider than the GPU takes, and 4096 on the low tier (phones, integrated graphics)
-          ? import('./panoModel').then(({ loadPanoImage }) => loadPanoImage(metaPath(sceneId, tier), onProgress, Math.min(gl.capabilities.maxTextureSize, tier === 'low' ? 4096 : 8192)))
+          ? import('./panoModel').then(({ loadPanoImage }) => loadPanoImage(
+            metaPath(sceneId, tier), onProgress, Math.min(gl.capabilities.maxTextureSize, tier === 'low' ? 4096 : 8192),
+            entry.abort.signal, () => { if (current.current === entry) setDecoding(true); }
+          ))
           : import('./meshModel').then(({ loadMeshModel }) => loadMeshModel(metaPath(sceneId, tier), onProgress)))
           .then((model) => {
             if (current.current !== entry) { model.dispose(); return; } // superseded mid-load
@@ -262,7 +273,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
             entry.renderer = model;
             onLoaded(model.root);
           })
-          .catch((err: unknown) => { console.error(err); onError(); });
+          .catch(onError);
         return;
       }
 
@@ -298,9 +309,11 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
   useEffect(() => {
     load(firstScene());
     return () => {
-      if (current.current?.kind === 'mesh') current.current.renderer?.dispose();
-      LCCRender.dispose();
+      const last = current.current;
       current.current = null;
+      last?.abort.abort();
+      if (last?.kind === 'mesh') last.renderer?.dispose();
+      LCCRender.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -321,6 +334,7 @@ export function useSceneManager({ dev = false, appKey = null, onDowngrade }: {
     tagline: conf?.tagline ?? '',
     loading,
     progress,
+    decoding,
     ready,
     failed,
     failReason,

@@ -35,7 +35,7 @@ export function WaitlistForm({ project, what, request, preview = false }: {
   }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (preview) return;
+    if (sending || preview) return;
     if (!form.name.trim() || !form.phone.trim()) return setError('Add your name and phone, so we can tell you.');
     const problem = contactProblem(form);
     if (problem) return setError(problem);

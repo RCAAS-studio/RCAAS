@@ -23,8 +23,8 @@ async function sendDraft(sceneId: string) {
   // Store setters mutate arrays/objects. Freeze the payload in time so edits
   // made while fetch is pending cannot be incorrectly marked saved.
   const sent = structuredClone(sceneDocFor(sceneId));
-  await saveScene(sceneId, sent);
-  markSaved(sceneId, sent);
+  const saved = await saveScene(sceneId, sent);
+  markSaved(sceneId, sent, saved?.tracks, saved?.thumb);
   return sent;
 }
 

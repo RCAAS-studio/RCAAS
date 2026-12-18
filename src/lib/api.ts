@@ -5,7 +5,7 @@
  * revisions and report failures to their caller; optional consumers may
  * deliberately handle those failures without blocking the rest of the UI.
  */
-import type { ApiScene, ModelFormat, PlaceKind, ProjectStatus, Property, SceneDoc } from '../@types/scene.types';
+import type { ApiScene, ModelFormat, PlaceKind, ProjectCover, ProjectStatus, Property, SceneDoc } from '../@types/scene.types';
 import type { AudioUploadResult, UploadResult } from '../@types/upload.types';
 import type { BrandFont, ProjectFeatures, ProjectInfo, ProjectTheme } from '../@types/config.types';
 import type { Intent } from './stats';
@@ -45,6 +45,7 @@ async function send(path: string, options: RequestInit): Promise<Response> {
   try {
     return await fetch(`${FETCH_BASE}${path}`, options);
   } catch {
+    options.signal?.throwIfAborted();
     throw new Error(
       `Can't reach the API at ${FETCH_BASE || 'this site\'s /api'}. Start it with "cd server && npm run dev", ` +
       'and open the studio on the same host it allows (CLIENT_ORIGIN in server/.env).'
@@ -81,7 +82,9 @@ async function request<T>(path: string, options: RequestInit = {}, draftKey?: st
     credentials: 'include',
     ...options,
     headers: {
-      'Content-Type': 'application/json',
+      // lower case, as Headers gives the caller's below: a caller's own type replaces it instead
+      // of being joined to it ("application/json, image/jpeg" made the API refuse track pictures)
+      'content-type': 'application/json',
       ...(draftKey && options.method && options.method !== 'GET' ? revisionHeaders(draftKey) : {}),
       ...headers
     }
@@ -105,12 +108,36 @@ export const getScene = (id: string) => request<SceneDoc>(sceneKey(id), {}, scen
 /** The API's limit for one space's save (server routes/scenes.js SCENE_JSON_MAX). Checked here too:
  *  past ~4 MB the API refuses before reading, and IIS ARR then answers a bare 500 without its sentence. */
 export const SCENE_SAVE_MAX_BYTES = 16 * 1024 * 1024;
-export function saveScene(id: string, doc: SceneDoc, { createOnly = false }: { createOnly?: boolean } = {}) {
-  const body = JSON.stringify(doc);
-  if (new TextEncoder().encode(body).length > SCENE_SAVE_MAX_BYTES) {
-    return Promise.reject(new ApiError('This space is over 16 MB to save, almost always from its views’ pictures. Delete some camera tracks, or retake their pictures (they are smaller now), then save again.', 413));
+export async function saveScene(id: string, doc: SceneDoc, { createOnly = false }: { createOnly?: boolean } = {}) {
+  let payload = doc;
+  const inline = (image: string | null | undefined) => /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image ?? '');
+  if (!createOnly && (inline(doc.thumb) || doc.tracks?.some((track) => inline(track.thumb)))) {
+    // track pictures and the space's own picture go up as files first (never inline in the doc)
+    const uploaded = new Map<string, string>();
+    const upload = async (image: string | null | undefined) => {
+      const match = inline(image);
+      if (!match) return image ?? null;
+      let thumb = uploaded.get(image!);
+      if (!thumb) {
+        const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
+        const result = await request<{ thumb: string }>(`${sceneKey(id)}/track-preview`, {
+          method: 'POST', headers: { 'Content-Type': match[1] }, body: bytes
+        });
+        if (!result?.thumb) throw new Error('The server did not confirm the preview upload.');
+        thumb = result.thumb;
+        uploaded.set(image!, thumb);
+      }
+      return thumb;
+    };
+    const tracks = [];
+    for (const track of doc.tracks ?? []) tracks.push(inline(track.thumb) ? { ...track, thumb: await upload(track.thumb) } : track);
+    payload = { ...doc, tracks, ...(inline(doc.thumb) ? { thumb: await upload(doc.thumb) } : {}) };
   }
-  return request(sceneKey(id), { method: 'PUT', body, ...(createOnly ? { headers: { 'If-None-Match': '*' } } : {}) }, sceneKey(id));
+  const body = JSON.stringify(payload);
+  if (new TextEncoder().encode(body).length > SCENE_SAVE_MAX_BYTES) {
+    throw new ApiError('This space is over 16 MB to save. Reduce the size of the scene data and try again.', 413);
+  }
+  return request<SceneDoc>(sceneKey(id), { method: 'PUT', body, ...(createOnly ? { headers: { 'If-None-Match': '*' } } : {}) }, sceneKey(id));
 }
 
 /* ---- properties (§5.1) — studio-only ---- */
@@ -129,6 +156,12 @@ export const setProjectKind = (id: string, kind: PlaceKind) =>
 /** Title only; the id (and every URL and space pointing at it) stays. */
 export const renameProperty = (id: string, title: string) =>
   request<Property>(`/api/properties/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+/** A picture for the project's cover, stored but not chosen yet (owner only): its /api/assets path. */
+export const uploadProjectCover = (id: string, image: Blob) =>
+  request<{ image: string }>(`/api/properties/${encodeURIComponent(id)}/cover-image`, { method: 'POST', headers: { 'Content-Type': image.type || 'image/jpeg' }, body: image });
+/** Choose the cover: an uploaded picture or a space's picture with its focal point, or null for automatic. */
+export const setProjectCover = (id: string, cover: ProjectCover | null) =>
+  request<Property>(`/api/properties/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify(cover ?? {}) });
 /** The tour address (tours.rcaas.tech/<address>): the id never changes, and old addresses redirect. */
 export const setPropertyAddress = (id: string, address: string) =>
   request<Property>(`/api/properties/${encodeURIComponent(id)}/address`, { method: 'PUT', body: JSON.stringify({ address }) });
@@ -229,6 +262,8 @@ export interface SiteMenu { title: string; note: string; items: SiteMenuItem[] }
 export interface DiningPlace { id: string; name: string; menu: SiteMenu; booking: SiteBooking }
 export interface SiteDoc {
   style: SiteStyle;
+  /** Website-specific heading font; older sites inherit their project font. */
+  font?: BrandFont;
   /** `image`: a full-width photo behind the opening words; empty = words only. */
   hero: { eyebrow: string; title: string; lede: string; space: string; image: string };
   facts: { n: string; k: string }[];
@@ -339,8 +374,19 @@ export interface TableRequest {
   table: string; date: string; time: string; party: number; name: string; phone: string; email?: string; notes?: string;
   website?: string; formRenderedAt: number; outlet?: string;
 }
+// Keep the same submission fingerprint for an identical retry in this page.
+// The server checks it inside the reservation write queue before allocating capacity.
+let bookingClientId: string | undefined;
+async function postBooking<T extends { id?: string }>(path: string, payload: { formRenderedAt: number }) {
+  bookingClientId ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const remaining = 1250 - (Date.now() - payload.formRenderedAt);
+  if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+  const result = await request<T>(path, { method: 'POST', body: JSON.stringify({ ...payload, submissionId: bookingClientId }) });
+  if (!result?.id) throw new Error('The venue did not confirm receipt. Please try again.');
+  return result;
+}
 export const reserveTable = (id: string, r: TableRequest) =>
-  request<{ ok: true; id?: string; table?: string; tableLabel?: string }>(`${sitePath(id)}/reservations`, { method: 'POST', body: JSON.stringify(r) });
+  postBooking<{ ok: true; id?: string; table?: string; tableLabel?: string }>(`${sitePath(id)}/reservations`, r);
 
 /** Rooms left: `free[room][i]` of that room are free on the night of `dates[i]` (consecutive, from today). */
 export interface StayCalendar { today: string; lastCheckin: string; dates: string[]; free: Record<string, number[]> }
@@ -370,12 +416,13 @@ export interface EventCalendar { today: string; first: string; last: string; tak
 export const getSiteEvents = (id: string) =>
   request<{ events: SiteEvents | null }>(`${sitePath(id)}/events`).then((r) => r?.events ?? null).catch(() => null);
 export const getEventCalendar = (id: string) => request<EventCalendar>(`${sitePath(id)}/events/availability`);
+export const getPreviewEventCalendar = (id: string) => request<EventCalendar>(`${sitePath(id)}/preview/events/availability`);
 export interface EventRequest {
   hall: string; date: string; session: EventSession; guests: number; occasion: string;
   name: string; phone: string; email?: string; notes?: string; formRenderedAt: number; website?: string;
 }
 export const requestEvent = (id: string, r: EventRequest) =>
-  request<{ ok: true; id?: string; uploadKey?: string; hallLabel?: string }>(`${sitePath(id)}/events`, { method: 'POST', body: JSON.stringify(r) });
+  postBooking<{ ok: true; id?: string; uploadKey?: string; hallLabel?: string }>(`${sitePath(id)}/events`, r);
 /** A guest's event plan (PDF or Word, 10 MB) for the hall booking they just made, with its one-time key. */
 export const sendBookingPlan = (id: string, rid: string, key: string, file: File) =>
   request<{ ok: true }>(`${sitePath(id)}/reservations/${encodeURIComponent(rid)}/attachment?${new URLSearchParams({ key })}`, {
@@ -393,17 +440,17 @@ export interface HereRequest {
   name: string; phone: string; email?: string; notes?: string; formRenderedAt: number; website?: string;
 }
 export const requestHere = (id: string, r: HereRequest) =>
-  request<{ ok: true; id?: string; uploadKey?: string }>(`${sitePath(id)}/requests`, { method: 'POST', body: JSON.stringify(r) });
+  postBooking<{ ok: true; id?: string; uploadKey?: string }>(`${sitePath(id)}/requests`, r);
 
 export const requestStay = (id: string, r: StayRequest) =>
-  request<{ ok: true; id?: string; roomLabel?: string; rooms?: number; nights?: number }>(`${sitePath(id)}/stays`, { method: 'POST', body: JSON.stringify(r) });
+  postBooking<{ ok: true; id?: string; roomLabel?: string; rooms?: number; nights?: number }>(`${sitePath(id)}/stays`, r);
 
 /** A full day (tables), full dates (rooms) or a taken part of a day (halls): the guest waits, and is told if a place is let go. */
 export type WaitFor = ({ of: 'table'; date: string; time?: string; outlet?: string } | { of: 'room'; checkin: string; checkout: string; room?: string }
   | { of: 'hall'; date: string; session: EventSession; hall?: string; space?: string; hotspot?: string }) & { party: number };
 export type WaitRequest = WaitFor & { name: string; phone: string; email?: string; website?: string; formRenderedAt: number };
 export const joinWaitlist = (id: string, w: WaitRequest) =>
-  request<{ ok: true; id?: string }>(`${sitePath(id)}/waitlist`, { method: 'POST', body: JSON.stringify(w) });
+  postBooking<{ ok: true; id?: string }>(`${sitePath(id)}/waitlist`, w);
 
 /** The AI concierge (server/src/routes/concierge.js): is it on for this project, and a question. */
 export interface ConciergeShow { space: string; view?: string; hotspot?: string }
@@ -436,7 +483,7 @@ export interface Reservation {
 /** A published room or hall hotspot the team can mark booked. */
 export interface BookableHotspot { space: string; spaceTitle: string; hotspot: string; label: string; of: 'room' | 'hall' | 'table' }
 export const getReservations = (id: string) =>
-  request<{ reservations: Reservation[]; booking: SiteBooking | null; stays: SiteStays | null; events?: SiteEvents | null; dining?: DiningPlace[]; hotspots?: BookableHotspot[]; today: string }>(`${sitePath(id)}/reservations`);
+  request<{ reservations: Reservation[]; booking: SiteBooking | null; stays: SiteStays | null; events?: SiteEvents | null; dining?: DiningPlace[]; hotspots?: BookableHotspot[]; today: string; datesByZone?: Record<string, string> }>(`${sitePath(id)}/reservations`);
 /** Mark a room, hall or table booked: a hotspot (space + hotspot), or the website's hall or room type. */
 export type MarkBooked = { space?: string; hotspot?: string; hall?: string; room?: string; date?: string; session?: EventSession; checkin?: string; checkout?: string; time?: string; note?: string };
 export const markBooked = (id: string, m: MarkBooked) =>
@@ -555,6 +602,8 @@ export interface GalleryProject {
   status: 'in-progress' | 'delivered' | 'archived' | null;
   /** A path on the API: prefix API_BASE_URL. */
   cover: string | null;
+  /** Its focal point as CSS object-position ("50% 30%"), when the owner chose the cover. */
+  coverPos?: string | null;
   /** How many spaces of each kind: { lcc2: 3, image360: 2 }. */
   formats: Partial<Record<ModelFormat, number>>;
   updatedAt: string;
@@ -706,9 +755,10 @@ export const createAsset = (files?: { relPath: string; bytes: number }[], proper
 
 /** Reports bytes already staged for `relPath` — 0 for a fresh file, more if
  *  resuming a dropped connection. Never throws on a not-yet-started file. */
-export const initAssetFile = (assetId: string, relPath: string) =>
+export const initAssetFile = (assetId: string, relPath: string, signal?: AbortSignal) =>
   request<{ relPath: string; bytesReceived: number }>(`/api/assets/${assetId}/files`, {
     method: 'POST',
+    signal,
     body: JSON.stringify({ relPath })
   });
 
@@ -719,18 +769,21 @@ export async function uploadAssetChunk(
   assetId: string,
   relPath: string,
   offset: number,
-  chunk: Blob
+  chunk: Blob,
+  signal?: AbortSignal
 ): Promise<{ ok: boolean; bytesReceived: number }> {
   const path = `/api/assets/${encodeURIComponent(assetId)}/files/chunk?relPath=${encodeURIComponent(relPath)}&offset=${offset}`;
-  const options = { method: 'PUT', credentials: 'include' as const, headers: { 'Content-Type': 'application/octet-stream' }, body: chunk };
+  const options = { method: 'PUT', credentials: 'include' as const, headers: { 'Content-Type': 'application/octet-stream' }, body: chunk, signal };
   for (let attempt = 0; ; attempt++) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, 200 * 2 ** (attempt - 1)));
+    signal?.throwIfAborted();
     let res: Response;
     try {
       // Resend the identical offset and bytes. If the first request arrived but
       // its response was lost, the server returns 409 with the current offset.
       res = await send(path, options);
     } catch (error) {
+      signal?.throwIfAborted();
       if (attempt < 3) continue;
       throw error;
     }
@@ -762,26 +815,32 @@ export interface FinishOptions {
   property?: string;
   /** Called while the server stores the files (after the bytes are all sent). */
   onProcessing?: () => void;
+  signal?: AbortSignal;
 }
+
+export const getUploadStatus = (assetId: string, signal?: AbortSignal) =>
+  request<FinalizeView<unknown>>(`/api/assets/${encodeURIComponent(assetId)}/finalize`, { signal });
 
 /**
  * Finalize runs on the server in the background (a large scan's copy to storage can outlast a
  * proxy's timeout): start it, then ask how it's going until it's done. A failed job throws an
  * ApiError with its own status (4xx: the upload is refused; 5xx: finishing again can retry).
  */
-async function finishUpload<T>(assetId: string, kind: '' | 'audio' | 'video360' | 'image360', { onProcessing, ...body }: FinishOptions = {}): Promise<T | null> {
+async function finishUpload<T>(assetId: string, kind: '' | 'audio' | 'video360' | 'image360', { onProcessing, signal, ...body }: FinishOptions = {}): Promise<T | null> {
   const url = `/api/assets/${encodeURIComponent(assetId)}/finalize`;
-  let view = await request<FinalizeView<T>>(`${url}?async=1${kind ? `&kind=${kind}` : ''}`, { method: 'POST', body: JSON.stringify(body) });
+  let view = await request<FinalizeView<T>>(`${url}?async=1${kind ? `&kind=${kind}` : ''}`, { method: 'POST', signal, body: JSON.stringify(body) });
   // an API from before background finalize answers with the result itself
   if (view && !('status' in view)) return view as unknown as T;
   for (let wait = 500, misses = 0; view?.status === 'processing';) {
     onProcessing?.();
     await new Promise((r) => setTimeout(r, wait));
+    signal?.throwIfAborted();
     try {
-      view = await request<FinalizeView<T>>(url);
+      view = await request<FinalizeView<T>>(url, { signal });
       misses = 0;
       wait = Math.min(wait * 1.5, 4000);
     } catch (e) {
+      signal?.throwIfAborted();
       if (++misses >= 5) throw e; // a few network blips while it works are fine
     }
   }

@@ -83,11 +83,6 @@ export function StorageDialog({ onClose }: { onClose: () => void }) {
                 {formatBytes(report.totalBytes)} in {report.totalFiles.toLocaleString()} files, {report.driver === 's3' ? 'in the cloud bucket' : 'on this computer'}.
               </p>
 
-              <p className="pl-sub">
-                Claude this month: {(report.ai.inputTokens + report.ai.outputTokens).toLocaleString()} tokens in {report.ai.calls} answer{report.ai.calls === 1 ? '' : 's'}
-                {report.ai.limit ? ` of a ${report.ai.limit.toLocaleString()}-token budget.` : ', no budget set (AI_MONTHLY_TOKENS).'}
-              </p>
-
               <h3 className="pl-dialog-h">By project</h3>
               {report.projects.length ? (
                 <ul className="pl-team-list">

@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { checkImage360, isPanoImageFile, uploadImage360 } from './upload';
-import { getScenes, saveScene } from '../../lib/api';
+import { saveScene } from '../../lib/api';
 import { blankSceneDoc } from '../scene/sceneDoc';
 import { hydrateScenes } from '../scene/scenes';
 import { formatBytes, freeSceneId, slugify } from './Uploader';
 import type { SceneDoc } from '../../@types/scene.types';
+import type { UploadResult } from '../../@types/upload.types';
 
 /**
  * 360 photos, several at once (2026-12-08): each photo becomes a space of its
@@ -24,6 +25,7 @@ interface Row {
   pct?: number;
   error?: string;
   sceneId?: string;
+  asset?: UploadResult;
 }
 
 const titleFrom = (name: string) => name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'View';
@@ -33,13 +35,14 @@ export function PanoPhotoUploader({ propertyId, onCreated }: { propertyId: strin
   const [place, setPlace] = useState('');
   const [busy, setBusy] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
+  const run = useRef<AbortController | null>(null);
   const [over, setOver] = useState(false);
 
   const patch = (key: string, p: Partial<Row>) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...p } : r)));
 
   // previews are object URLs: let them go with the dialog
   const urls = useRef<string[]>([]);
-  useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+  useEffect(() => () => { run.current?.abort(); urls.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
 
   const add = (files: File[]) => {
     const fresh = files.filter((f) => isPanoImageFile(f.name)).map((file) => {
@@ -55,28 +58,34 @@ export function PanoPhotoUploader({ propertyId, onCreated }: { propertyId: strin
   const [note, setNote] = useState('');
 
   const start = async () => {
+    if (run.current) return;
+    const controller = new AbortController();
+    run.current = controller;
     setBusy(true);
     let first: string | null = null;
     for (const r of rows.filter((x) => x.state === 'ready' || x.state === 'error')) {
       patch(r.key, { state: 'uploading', pct: 0, error: undefined });
       try {
-        const up = await uploadImage360(r.file, (p) => patch(r.key, { pct: p.bytesTotal ? Math.round((p.bytesSent / p.bytesTotal) * 100) : 0 }), propertyId);
+        const up = r.asset ?? await uploadImage360(r.file, (p) => patch(r.key, { pct: p.bytesTotal ? Math.round((p.bytesSent / p.bytesTotal) * 100) : 0 }), { project: propertyId, signal: controller.signal });
+        patch(r.key, { asset: up });
+        controller.signal.throwIfAborted();
         const title = r.title.trim() || titleFrom(r.file.name);
         const id = freeSceneId(propertyId ? `${propertyId}-${slugify(title)}` : slugify(title));
         const doc: SceneDoc = {
           ...blankSceneDoc(id, title, { high: { assetId: up.assetId, meta: up.meta, bytes: up.bytes } }, propertyId, 'image360'),
-          // one point of view: stand at its centre (the default start, 3 m back, would read as "not set")
-          spawn: { position: [0, 1.65, 0], yaw: 0, eyeHeight: 1.65 },
           ...(place.trim() ? { building: place.trim() } : {})
         };
         await saveScene(id, doc, { createOnly: true });
-        hydrateScenes(await getScenes()); // so the next one's id sees this one
         patch(r.key, { state: 'done', sceneId: id });
         first ??= id;
+        // Register the new id only after its draft was created.
+        hydrateScenes([{ ...doc, assetId: up.assetId, meta: up.meta, format: 'image360' }]);
       } catch (e) {
-        patch(r.key, { state: 'error', error: e instanceof Error ? e.message : 'Upload failed. Try again.' });
+        patch(r.key, { state: 'error', error: controller.signal.aborted ? 'Upload paused. Select Add spaces to resume.' : e instanceof Error ? e.message : 'Upload failed. Try again.' });
       }
+      if (controller.signal.aborted) break;
     }
+    run.current = null;
     setBusy(false);
     if (first) setNote('Done. Open one in the editor to set where it faces, add hotspots, and link the photos to each other with portal hotspots.');
   };
@@ -138,6 +147,7 @@ export function PanoPhotoUploader({ propertyId, onCreated }: { propertyId: strin
       {note && <p className="up-slot-hint" role="status">{note}</p>}
 
       <div className="up-pano-actions">
+        {busy && <button type="button" className="up-browse" onClick={() => run.current?.abort()}>Pause uploads</button>}
         {done.length > 0 && !busy && (
           <button type="button" className="up-browse" onClick={() => onCreated(done[0].sceneId!)}>Open in the editor</button>
         )}

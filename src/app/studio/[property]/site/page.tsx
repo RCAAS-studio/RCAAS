@@ -1,9 +1,9 @@
 'use client';
 
-import { use, useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, use, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
-  assetPathUrl, cancelSiteSchedule, setProjectTheme, getProperty, getSiteDraft, publishSite, saveSiteDraft,
+  assetPathUrl, cancelSiteSchedule, getProperty, getSiteDraft, publishSite, saveSiteDraft,
   scheduleSite, uploadSiteImage,
   type DiningPlace, type EventHall, type SiteBooking, type SiteDoc, type SiteEvents, type SiteMenu, type SiteSpace, type SiteStays, type SiteStyle, type SiteTable, type StayRoom
 } from '../../../../lib/api';
@@ -18,6 +18,10 @@ import './site-editor.css';
 // Same-origin in the studio, so a draft photo (private until the website is published) goes with the
 // sign-in; and not through the image optimiser, which fetches without it (as SiteView does).
 const asset = assetPathUrl;
+const Uploading = createContext<(busy: boolean) => void>(() => {});
+const validZone = (zone: string) => {
+  try { new Intl.DateTimeFormat('en', { timeZone: zone }); return !!zone; } catch { return false; }
+};
 /** The website's five designs (website.css [data-style]), all black and white (2026-10-07):
  *  key, name, what it is, paper, ink, how its headings look in the swatch. */
 const LOOKS: [SiteStyle, string, string, string, string, React.CSSProperties][] = [
@@ -45,7 +49,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
   const { property: id } = use(params);
   const ok = useStudioSession(`/studio/${id}/site`);
   const [title, setTitle] = useState('');
-  const [font, setFont] = useState<BrandFont | undefined>();
+  const [projectFont, setProjectFont] = useState<BrandFont | undefined>();
   const [doc, setDoc] = useState<SiteDoc | null>(null);
   const [spaces, setSpaces] = useState<SiteSpace[]>([]);
   const [publishedAt, setPublishedAt] = useState<string | null>(null);
@@ -54,6 +58,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
   const [when, setWhen] = useState('');
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<'' | 'saving' | 'publishing'>('');
+  const [uploading, setUploading] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [here, setHere] = useState(''); // the section in view, lit in the index
@@ -91,7 +96,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
       .then(([p, d]) => {
         if (!p || !d) throw new Error('That project doesn’t exist, or you can’t see it.');
         setTitle(p.theme?.brand || p.title);
-        setFont(p.theme?.font);
+        setProjectFont(p.theme?.font);
         setFeatures(p.features ?? null);
         setDoc(d.draft);
         setSpaces(d.spaces);
@@ -114,9 +119,10 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
   // save that finishes after more typing leaves the page unsaved, so the newer words save next.
   // The local copy is kept, not the server's: it trims, and would eat a space typed before a pause.
   const edits = useRef(0);
-  useEffect(() => { edits.current++; }, [doc]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const saveDoc = useCallback(async (sent: SiteDoc) => {
+    const zones = [sent.booking, sent.stays, sent.events, ...sent.dining.map(o => o.booking)];
+    if (zones.some(b => b.on && !validZone(b.timezone))) throw new Error('Enter a valid time zone in the booking settings, such as Asia/Kathmandu.');
     const n = edits.current;
     const run = queue.current.catch(() => {}).then(() => saveSiteDraft(id, sent));
     queue.current = run;
@@ -124,27 +130,29 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
     if (edits.current === n) setDirty(false);
   }, [id]);
   useEffect(() => {
-    if (!dirty || busy || !doc) return; // a failed save waits for the next change or a click
+    if (!dirty || busy || uploading || !doc) return;
     const t = setTimeout(() => saveDoc(doc).then(() => { setError(''); setNote('Saved. Publish to put it live.'); }, (e: Error) => setError(e.message)), 2500);
     return () => clearTimeout(t);
-  }, [doc, dirty, busy, saveDoc]);
+  }, [doc, dirty, busy, uploading, saveDoc]);
 
   if (!ok) return <div className="ed2-boot">Opening the studio…</div>;
   if (error && !doc) return <div className="ed2-boot">{error}</div>;
   if (!doc) return <div className="ed2-boot">Loading the website…</div>;
+  const font = doc.font ?? projectFont;
 
-  const change = (patch: Partial<SiteDoc>) => { setDoc({ ...doc, ...patch }); setDirty(true); setNote(''); };
+  const change = (patch: Partial<SiteDoc>) => { edits.current++; setDoc(current => current && { ...current, ...patch }); setDirty(true); setNote(''); };
   const save = async () => {
     setBusy('saving'); setError('');
     try {
       await saveDoc(doc);
       setNote('Saved. Publish to put it live.');
-    } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+      return true;
+    } catch (e) { setError((e as Error).message); return false; } finally { setBusy(''); }
   };
   // Preview shows the saved draft: save first, into a tab opened on the click (so it isn't blocked as a pop-up).
   const preview = async () => {
     const tab = window.open('about:blank', '_blank');
-    if (dirty) await save();
+    if (dirty && !(await save())) { tab?.close(); return; }
     const url = `/studio/${encodeURIComponent(id)}/site/preview`;
     if (tab) tab.location.href = url; else location.href = url;
   };
@@ -208,13 +216,13 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
         </div>
         <span className="se-state" role="status">
           {error ? <span className="se-err">{error}</span>
-            : dirty ? 'Saving…'
+            : uploading ? 'Uploading images…' : dirty ? 'Unsaved changes'
               : note || (publishedAt ? `Live since ${new Date(publishedAt).toLocaleString()}` : 'Not published yet')}
         </span>
-        <button onClick={save} disabled={!!busy || !dirty}>{busy === 'saving' ? 'Saving…' : 'Save'}</button>
-        <button className="se-main" onClick={publish} disabled={!!busy}>{busy === 'publishing' ? 'Publishing…' : 'Publish'}</button>
-        <button onClick={() => { setScheduling(!scheduling); setError(''); }} disabled={!!busy} aria-expanded={scheduling}>Schedule…</button>
-        <button onClick={preview} disabled={!!busy}>Preview ↗</button>
+        <button onClick={save} disabled={!!busy || uploading || !dirty}>{busy === 'saving' ? 'Saving…' : 'Save'}</button>
+        <button className="se-main" onClick={publish} disabled={!!busy || uploading}>{busy === 'publishing' ? 'Publishing…' : 'Publish'}</button>
+        <button onClick={() => { setScheduling(!scheduling); setError(''); }} disabled={!!busy || uploading} aria-expanded={scheduling}>Schedule…</button>
+        <button onClick={preview} disabled={!!busy || uploading}>Preview ↗</button>
         {publishedAt && <a className="se-open" href={siteHref(id)} target="_blank" rel="noopener">Open site ↗</a>}
         <a className="se-open" href={`/studio/${encodeURIComponent(id)}/reservations`}>Reservations</a>
         <StudioAccount />
@@ -234,9 +242,9 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
                 <input type="datetime-local" value={when} min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
                   onChange={(e) => setWhen(e.target.value)} />
               </label>
-              <button className="se-main" onClick={schedule} disabled={!!busy || !when}>Schedule</button>
+              <button className="se-main" onClick={schedule} disabled={!!busy || uploading || !when}>Schedule</button>
               <button onClick={() => setScheduling(false)}>Close</button>
-              <span className="se-hint">It saves first. What goes live is the draft as it is now, e.g. a new menu at midnight.</span>
+              <span className="se-hint">Time zone: {Intl.DateTimeFormat().resolvedOptions().timeZone}. The saved draft at scheduling time goes live.</span>
             </>
           )}
         </div>
@@ -252,7 +260,8 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
           </a>
         ))}
       </nav>
-      <main className="se-body">
+      <Uploading.Provider value={setUploading}>
+      <main className="se-body" inert={!!busy || uploading} aria-busy={!!busy || uploading}>
         {features?.website === false && (
           <div className="se-note" role="note"><p>The website is switched off for this project, so visitors can’t open it. You can still prepare it here; switch it on under <a href={`/studio/${encodeURIComponent(id)}#ph-features`}>What this project uses</a>.</p></div>
         )}
@@ -274,13 +283,15 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
               </button>
             ))}
           </div>
-          {/* the project's heading font: saved at once, for the website, the tour and the /t/ page alike */}
+          {/* The website can inherit the project's font or publish its own heading font. */}
           <div className="se-fonts" role="radiogroup" aria-label="Heading font">
-            <span className="se-fonts-label">Heading font <small>(saved at once; the tour uses it too)</small></span>
+            <span className="se-fonts-label">Heading font <small>(website draft)</small></span>
+            <button type="button" role="radio" aria-checked={!doc.font} className={`se-font${!doc.font ? ' is-on' : ''}`}
+              style={{ fontFamily: projectFont ? BRAND_FONTS[projectFont][1] : undefined }} onClick={() => change({ font: undefined })}>Use project font</button>
             {fontChoices(font).map((f) => (
-              <button key={f} type="button" role="radio" aria-checked={font === f} className={`se-font${font === f ? ' is-on' : ''}`}
+              <button key={f} type="button" role="radio" aria-checked={doc.font === f} className={`se-font${doc.font === f ? ' is-on' : ''}`}
                 style={{ fontFamily: BRAND_FONTS[f][1] }}
-                onClick={() => { const was = font; setFont(f); setProjectTheme(id, { font: f }).catch(() => { setFont(was); setError('Couldn’t save the font. Try again.'); }); }}>
+                onClick={() => change({ font: f })}>
                 {BRAND_FONTS[f][0]}
               </button>
             ))}
@@ -416,7 +427,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
             ))}
             {doc.gallery.length < 24 && (
               <Photo project={id} value="" label="＋ Add photos" multiple
-                onChange={(p) => { setDirty(true); setDoc((d) => d && { ...d, gallery: [...d.gallery, p].slice(0, 24) }); }}
+                onChange={(p) => { edits.current++; setDirty(true); setNote(''); setDoc((d) => d && { ...d, gallery: [...d.gallery, p].slice(0, 24) }); }}
                 onError={setError} />
             )}
           </div>
@@ -486,6 +497,8 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
           <label className="se-field"><span>How far ahead guests may book (days)</span>
             <input type="number" min={7} max={730} value={doc.events.days}
               onChange={(e) => change({ events: { ...doc.events, days: num(e.target.value, 7, 730) } })} /></label>
+          <label className="se-field"><span>Time zone</span>
+            <input value={doc.events.timezone} onChange={e => change({ events: { ...doc.events, timezone: e.target.value } })} /></label>
           <Text label="A note under the booking form" value={doc.events.note} max={300} placeholder="Daytime 10:00–16:00, evening 17:00–23:00. Catering in-house."
             onChange={(note) => change({ events: { ...doc.events, note } })} />
           {doc.events.on && !doc.events.halls.some((h) => h.seated || h.standing) && (
@@ -516,6 +529,7 @@ export default function SiteEditorPage({ params }: { params: Promise<{ property:
           <Text label="Text" value={doc.contact.body} max={400} long onChange={(v) => change({ contact: { ...doc.contact, body: v } })} />
         </Card>
       </main>
+      </Uploading.Provider>
       </div>
     </div>
   );
@@ -1031,16 +1045,23 @@ function Photo({ project, value, onChange, onError, label = 'Upload a photo…',
   project: string; value: string; onChange: (path: string) => void; onError: (m: string) => void; label?: string; multiple?: boolean; wide?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const setUploading = useContext(Uploading);
   const [sending, setSending] = useState(false);
   const pick = async (files: FileList | null) => {
     if (!files?.length) return;
+    const selected = Array.from(files);
+    if (selected.some(f => !['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size > 25 * 1024 * 1024)) {
+      onError('Choose JPEG, PNG or WebP photos up to 25 MB each.');
+      return;
+    }
     setSending(true);
+    setUploading(true);
     try {
-      for (const f of Array.from(files)) {
+      for (const f of selected) {
         const r = await uploadSiteImage(project, f);
         if (r) onChange(r.path);
       }
-    } catch (e) { onError((e as Error).message); } finally { setSending(false); }
+    } catch (e) { onError((e as Error).message); } finally { setSending(false); setUploading(false); }
   };
   return (
     <div className="se-photo">

@@ -33,6 +33,9 @@ if (tar.status !== 0) { console.error(`[backup] tar failed (${tar.error?.message
 await fs.rename(`${file}.tmp`, file);
 const { size } = await fs.stat(file);
 console.log(`[backup] ${file} (${(size / 1048576).toFixed(1)} MB)`);
+if (process.env.DATABASE_URL) {
+  console.warn(`[backup] DATABASE_URL is set: accounts${process.env.DOCUMENT_STORE === 'postgres' ? ', projects, spaces, websites, bookings, enquiries, stats and activity' : ''} are in PostgreSQL, not in this copy. Back PostgreSQL up with deploy/Backup-Database.ps1 (deploy/DOCUMENTS.md).`);
+}
 
 for (const old of await fs.readdir(outDir)) {
   const day = old.match(/^data-(\d{4}-\d{2}-\d{2})\.tar\.gz$/)?.[1];

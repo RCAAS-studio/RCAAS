@@ -60,8 +60,8 @@ Run each step from `server\` with the API's own settings: its `.env`, or prefix 
 1. **Cloudflare:** the bucket (`rcaas-assets`) with **public access off** (no r2.dev URL, no custom domain): visitors get scans through the API, which checks drafts, publishing and unpublishing. Use an API token with Object Read & Write on this bucket only.
 2. **Settings:** fill `S3_ENDPOINT` (`https://<account-id>.r2.cloudflarestorage.com`), `S3_BUCKET`, `S3_REGION=auto`, `S3_PREFIX=assets/`, the two keys. Keep `ASSET_DRIVER=local` for now.
 3. `npm run r2:check`: writes, reads (whole and by byte range), lists and deletes one probe, and checks an unsigned read is refused. Every line must say `ok`. (Passed on 2026-12-10 from the office PC with the current keys.)
-4. `npm run assets:push -- --dry-run`, then `npm run assets:push`, then `npm run assets:push` again: the second real run must send nothing (it compares size and MD5).
-5. Set `ASSET_DRIVER=s3`, run `check-config.mjs`, restart the API. Then `npm run storage:inventory` must list no scan as missing; open each live tour.
+4. Run `npm run assets:push -- --dry-run`, then `npm run assets:push` after approval. Review any conflicts. Repeat the dry run to verify the copy. The tool checks length and checksums and creates only absent objects.
+5. Set `ASSET_DRIVER=s3`, run `check-config.mjs`, and restart the API. Review `npm run storage:inventory -- --verify-files` and open each live tour. For Task Scheduler on the RCAAS VPS, follow [the Windows cutover runbook](DOCUMENTS.md).
 6. **Scans' backup:** schedule `npm run assets:mirror -- D:\RCAAS\assets-mirror` nightly beside `npm run backup`. It downloads only what is new. The mirror has ASSET_DIR's layout, so going back is `ASSET_DRIVER=local`, `ASSET_DIR=<the mirror>`, restart.
 7. Keep the old `ASSET_DIR` until the mirror has run once and the tours have been checked; then it can go.
 
@@ -149,6 +149,8 @@ Start-Service RcaasProxy
 Caddy obtains and renews the domain certificate automatically. Its state stays in `C:\RCAAS\caddy-state` through code updates. Verify from **another machine** that HTTP redirects to HTTPS, the certificate is valid, `/api/health` returns `{"ok":true}`, and ports 3000/4000 are unreachable. To change proxy settings after validation, use `caddy.exe reload --config C:\RCAAS\config\Caddyfile --adapter caddyfile`.
 
 ## 7. Backups and restoration
+
+**Online alternative (2026-12-17):** `Backup-Database.ps1` backs up the whole database and DATA_DIR without stopping the API, with retention, an optional checked off-machine copy, and `Restore-Database.ps1` to restore into a new database. It is the one to schedule once the documents are in PostgreSQL. See [DOCUMENTS.md](DOCUMENTS.md).
 
 `Backup.ps1` stops the API while capturing files and optional PostgreSQL accounts, then restarts it in a `finally` block if capture fails. This creates a maintenance window: uploads, bookings and other API calls are unavailable until it restarts. Run at quiet hours; large asset archives can take time. Coordinate upgrades with backups, and pause the scheduled task during release switching. No other program may write the stores during capture.
 

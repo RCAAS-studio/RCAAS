@@ -2,8 +2,8 @@
  * Visit counts for the monthly client report (2026-09-27). Totals only: no
  * cookies, no IPs, nothing about a person — per project, per month, per
  * space: how many visits, how many seconds, and visits per day. One small
- * file per project-month under data/stats/ (gitignored). Writes to one file
- * are queued, so beacons arriving together can't lose each other's counts.
+ * document per project-month (docStore.js 'stats': data/stats/, gitignored, or app.stats).
+ * Writes to one are queued, so beacons arriving together can't lose each other's counts.
  *
  * The path to a booking (2026-09-28), totals too: how often each hotspot was
  * opened, how many visits opened any hotspot ("engaged"), and how many
@@ -15,14 +15,10 @@
  * how long each hotspot was in the middle of the view ("looked at"), per space. */
 const MAX_SOURCES = 40; // a month keeps at most this many names; the rest count as "other"
 export const INTENTS = ['enquire', 'book', 'table', 'room', 'whatsapp', 'event', 'handoff'];
-import { promises as fs } from 'fs';
-import path from 'path';
-import { DATA_DIR, writeFileWhole } from './dataDir.js';
+import * as docs from './docStore.js';
 
-const DIR = path.join(DATA_DIR, 'stats');
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const monthOf = (d = new Date()) => d.toISOString().slice(0, 7);
-const fileFor = (propertyId, month) => path.join(DIR, propertyId, `${month}.json`);
 
 const empty = () => ({ visits: 0, seconds: 0, days: {}, spaces: {}, engaged: 0, intent: {}, hotspots: {}, sources: {}, looked: {}, conversions: 0, conversionRefs: [] });
 
@@ -40,14 +36,8 @@ export function cleanSource(v) {
   return KNOWN.find(([, re]) => re.test(s))?.[0] ?? (s || null);
 }
 
-async function read(propertyId, month) {
-  try {
-    return JSON.parse(await fs.readFile(fileFor(propertyId, month), 'utf8'));
-  } catch (err) {
-    if (err.code === 'ENOENT') return empty();
-    throw err;
-  }
-}
+const read = async (propertyId, month) => (await docs.get('stats', [propertyId, month])) ?? empty();
+const write = (propertyId, month, s) => docs.put('stats', [propertyId, month], s);
 
 const queues = new Map();
 function queued(key, fn) {
@@ -89,8 +79,7 @@ export function count(propertyId, sceneId, { visit = false, seconds = 0, hotspot
       s.seconds += seconds;
       sp.seconds += seconds;
     }
-    await fs.mkdir(path.dirname(fileFor(propertyId, month)), { recursive: true });
-    await writeFileWhole(fileFor(propertyId, month), JSON.stringify(s));
+    await write(propertyId, month, s);
   });
 }
 
@@ -104,8 +93,7 @@ export function countConversion(propertyId, ref = '') {
     if (ref && s.conversionRefs.includes(ref)) return false;
     s.conversions += 1;
     if (ref) s.conversionRefs = [...s.conversionRefs, ref].slice(-500);
-    await fs.mkdir(path.dirname(fileFor(propertyId, month)), { recursive: true });
-    await writeFileWhole(fileFor(propertyId, month), JSON.stringify(s));
+    await write(propertyId, month, s);
     return true;
   });
 }
