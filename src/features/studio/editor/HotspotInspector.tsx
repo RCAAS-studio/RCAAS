@@ -29,7 +29,7 @@ export function HotspotInspector({ ed, hs, activeId, onDelete, onAddTable }: Hot
   return (
     <>
       <Section title={`Hotspot · ${hs.type}`}>
-        <select className="ed2-name ed2-type" value={hs.type} onChange={(e) => set({ type: e.target.value as HotspotType })}>
+        <select className="ed2-name" value={hs.type} onChange={(e) => set({ type: e.target.value as HotspotType })}>
           {HS_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
         <input
@@ -80,9 +80,9 @@ export function HotspotInspector({ ed, hs, activeId, onDelete, onAddTable }: Hot
                 setPayload({ reveal: v === 'auto' ? undefined : (v as 'near' | 'always') });
               }}
             >
-              <option value="auto">Name on hover or aim (default)</option>
-              <option value="near">Name only within 1 m</option>
-              <option value="always">Name always, at any distance</option>
+              <option value="auto">Show among the nearest few (default)</option>
+              <option value="near">Show only within 1 m — won&apos;t overlap other text</option>
+              <option value="always">Always show, at any distance</option>
             </select>
           </>
         )}

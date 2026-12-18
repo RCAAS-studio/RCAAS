@@ -1,9 +1,9 @@
 'use client';
 
-import { use, useCallback, useEffect, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import {
   getProperty, getReservations, setReservationStatus, markBooked, bookingPlanUrl, getHereTables,
-  ApiError, type BookableHotspot, type DiningPlace, type EventSession, type Reservation, type ReservationStatus, type SiteBooking, type SiteEvents, type SiteStays
+  type BookableHotspot, type EventSession, type Reservation, type ReservationStatus, type SiteBooking, type SiteEvents, type SiteStays
 } from '../../../../lib/api';
 import { useStudioSession } from '../../../../features/auth/useStudioSession';
 import { StudioAccount } from '../../../../features/studio/StudioAccount';
@@ -139,65 +139,38 @@ export default function ReservationsPage({ params }: { params: Promise<{ propert
   const [events, setEvents] = useState<SiteEvents | null>(null);
   const [hotspots, setHotspots] = useState<BookableHotspot[]>([]);
   const [today, setToday] = useState('');
-  const [datesByZone, setDatesByZone] = useState<Record<string, string>>({});
-  const [dining, setDining] = useState<DiningPlace[]>([]);
-  const [search, setSearch] = useState('');
   const [tab, setTab] = useState<Tab>('reply');
   const [kind, setKind] = useState<'all' | Kind>('all');
   const [staff, setStaff] = useState(false); // the client's staff: no setup to go to
   const [booksOff, setBooksOff] = useState(false); // the project switched bookings off (its home)
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const loadGeneration = useRef(0);
 
-  const load = useCallback(async () => {
-    const generation = ++loadGeneration.current;
-    try {
-      const r = await getReservations(id);
-      if (!r || generation !== loadGeneration.current) return;
-      setList(r.reservations);
-      setBooking(r.booking);
-      setStays(r.stays);
-      setEvents(r.events ?? null);
-      setHotspots(r.hotspots ?? []);
-      setToday(r.today);
-      setDining(r.dining ?? []);
-      setDatesByZone(r.datesByZone ?? {});
-      setError('');
-    } catch (e) {
-      if (generation !== loadGeneration.current) return;
-      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) setList(null);
-      setError((e as Error).message);
-    }
-  }, [id]);
+  const load = useCallback(() => getReservations(id).then((r) => {
+    if (!r) return;
+    setList(r.reservations);
+    setBooking(r.booking);
+    setStays(r.stays);
+    setEvents(r.events ?? null);
+    setHotspots(r.hotspots ?? []);
+    setToday(r.today);
+  }).catch((e: Error) => setError(e.message)), [id]);
 
   useEffect(() => {
     if (!ok) return;
     getProperty(id).then((p) => { if (p) { setTitle(p.theme?.brand || p.title); setStaff(p.access === 'staff'); setBooksOff(p.features?.reservations === false); } }).catch(() => {});
     load();
     const t = setInterval(load, 30000);
-    return () => {
-      clearInterval(t);
-      // Invalidate all pending reads when leaving this project.
-      loadGeneration.current++; // eslint-disable-line react-hooks/exhaustive-deps
-    };
+    return () => clearInterval(t);
   }, [ok, id, load]);
 
   if (!ok) return <div className="ed2-boot">Opening the studio…</div>;
   if (!list) return <div className="ed2-boot">{error || 'Loading reservations…'}</div>;
 
   // A stay is upcoming until its guests have left.
-  const todayOf = (r: Reservation) => {
-    const zone = r.kind === 'request' || r.hotspot ? booking?.timezone || 'Asia/Kathmandu'
-      : kindOf(r) === 'rooms' || r.of === 'room' ? stays?.timezone
-        : kindOf(r) === 'events' || r.of === 'hall' ? events?.timezone
-          : r.outlet ? dining.find(o => o.id === r.outlet)?.booking.timezone : booking?.timezone;
-    return (zone && datesByZone[zone]) || today;
-  };
-  const upcoming = (r: Reservation) => (nightly(r) ? (r.checkout ?? r.date) > todayOf(r) : r.date >= todayOf(r));
+  const upcoming = (r: Reservation) => (nightly(r) ? (r.checkout ?? r.date) > today : r.date >= today);
   // The waitlist has its own tab; the other tabs are bookings.
-  const waitlist = list.filter((r) => r.kind === 'wait' && (r.of === 'room' ? (r.checkout ?? r.date) > todayOf(r) : r.date >= todayOf(r)));
+  const waitlist = list.filter((r) => r.kind === 'wait' && (r.of === 'room' ? (r.checkout ?? r.date) > today : r.date >= today));
   const bookings = list.filter((r) => r.kind !== 'wait');
   const kinds = [...new Set(bookings.map(kindOf))];
   const both = kinds.length > 1;
@@ -208,24 +181,16 @@ export default function ReservationsPage({ params }: { params: Promise<{ propert
     : tab === 'reply' ? waiting
     : tab === 'upcoming' ? ofKind.filter((r) => upcoming(r) && ['requested', 'confirmed'].includes(r.status))
       : tab === 'past' ? ofKind.filter((r) => !upcoming(r)).reverse()
-        : ofKind).filter(r => !search.trim() || [r.name, r.phone, r.email, r.id, r.tableLabel, r.roomLabel, r.hallLabel, r.item, r.date].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())));
+        : ofKind);
   const days = [...new Set(shown.map((r) => r.date))];
-  const todayForGroup = (date: string) => {
-    const dates = new Set(shown.filter(r => r.date === date).map(todayOf));
-    return dates.size === 1 ? [...dates][0] : '';
-  };
 
   const set = async (r: Reservation, status: ReservationStatus) => {
-    if (busy) return;
     setBusy(r.id);
     setError('');
-    setNotice('');
-    loadGeneration.current++;
     try {
       const next = await setReservationStatus(id, r.id, status);
-      if (next) { loadGeneration.current++; setList((l) => l && l.map((x) => (x.id === r.id ? next : x))); }
-      setNotice(next?.waitlistTold ? `Reservation updated. ${next.waitlistTold} waitlist ${next.waitlistTold === 1 ? 'guest' : 'guests'} can now book and will be notified.` : `Reservation updated: ${LABEL[status]}.`);
-      await load();
+      if (next) setList((l) => l && l.map((x) => (x.id === r.id ? next : x)));
+      if (next?.waitlistTold) { setError(''); load(); window.alert(`${next.waitlistTold} ${next.waitlistTold === 1 ? 'guest' : 'guests'} on the waitlist can now book, and ${next.waitlistTold === 1 ? 'has' : 'have'} been told.`); }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -261,14 +226,12 @@ export default function ReservationsPage({ params }: { params: Promise<{ propert
         <a href={staff ? '/studio' : `/studio/${encodeURIComponent(id)}`} className="se-back">{staff ? '← Projects' : '← Project'}</a>
         <div className="se-title"><b>Reservations</b><span>{title}</span></div>
         {error && <span className="se-err" role="alert">{error}</span>}
-        <button onClick={load} disabled={!!busy}>Refresh</button>
+        <button onClick={load}>Refresh</button>
         {!staff && <a className="se-open" href={`/studio/${encodeURIComponent(id)}/site`}>Booking setup</a>}
         <StudioAccount />
       </header>
 
       <main className="se-body">
-        {notice && <p className="se-note" role="status">{notice}</p>}
-        <p className="se-hint">Dates and times use each booking’s venue time zone.</p>
         {booksOff && (
           <div className="se-note" role="note"><p>Bookings are off for this project: its tours and website take none. Anything asked before is still below.</p></div>
         )}
@@ -302,17 +265,16 @@ export default function ReservationsPage({ params }: { params: Promise<{ propert
             </span>
           )}
         </div>
-        <label className="se-field"><span>Search reservations</span><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Guest, date or booking reference" /></label>
 
         {!shown.length && (
-          <p className="se-hint">{search.trim() ? 'No reservations match your search.' : tab === 'reply' ? 'Nothing waiting. New requests from the website and the 3D tour appear here.'
+          <p className="se-hint">{tab === 'reply' ? 'Nothing waiting. New requests from the website and the 3D tour appear here.'
             : tab === 'waitlist' ? 'No one is waiting. When a day or dates are full, guests can join the waitlist; if you decline or cancel a booking, the ones who now fit are told by text and email.'
               : 'No bookings here.'}</p>
         )}
 
         {days.map((d) => (
           <section key={d} className="se-card">
-            <h2>{dayName(d, todayForGroup(d))}</h2>
+            <h2>{dayName(d, today)}</h2>
             <p className="se-hint">{dayTotal(d)}</p>
             {shown.filter((r) => r.date === d).map((r) => r.kind === 'wait' ? (
               <div key={r.id} className={`rs-item is-${r.status}`}>

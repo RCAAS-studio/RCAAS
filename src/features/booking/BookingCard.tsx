@@ -22,7 +22,7 @@ const People = () => (
  * their analytics credit the tour; the report counts the hand-off). We never
  * take a booking or a payment here.
  */
-export function BookingCard({ booking, place, space, onClose, preview = false }: { booking: Booking; place: string; space: string; onClose: () => void; preview?: boolean }) {
+export function BookingCard({ booking, place, space, onClose }: { booking: Booking; place: string; space: string; onClose: () => void }) {
   useEscape(onClose);
   const t = useT();
   const [stay, setStay] = useState<Stay>(() => ({ checkin: isoDay(1), checkout: isoDay(3), guests: 2 }));
@@ -88,10 +88,10 @@ export function BookingCard({ booking, place, space, onClose, preview = false }:
         {booking.priceNote?.trim() && <p className="vw-sheet-fine">{booking.priceNote}</p>}
 
         {problem && <p className="vw-sheet-err">{t(problem)}</p>}
-        {href && !problem && !preview ? (
+        {href && !problem ? (
           <a className="vw-sheet-go" href={href} target="_blank" rel="noopener noreferrer" onClick={() => countIntent(space, 'handoff')}>{booking.label.trim() || t('Book now')}</a>
         ) : (
-          <button className="vw-sheet-go" disabled>{preview ? t('Preview: bookings open once you publish') : booking.label.trim() || t('Book now')}</button>
+          <button className="vw-sheet-go" disabled>{booking.label.trim() || t('Book now')}</button>
         )}
         {host && <p className="vw-sheet-fine vw-sheet-center">{t('Continues on {host} to finish booking.', { host })}</p>}
       </div>

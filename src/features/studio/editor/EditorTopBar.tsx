@@ -4,6 +4,7 @@ import { ask } from "../../../components/ui/Ask";
 import { useEffect, useRef, useState } from "react";
 import { canRedo, canUndo, redo, undo } from "../history";
 import { hasUnsavedChanges } from "../../scene/sceneDoc";
+import { uiConfig, setUiConfig } from "../../../lib/uiConfig";
 import { getProperties } from "../../../lib/api";
 import { ThemeToggle } from "../../../components/ui/ThemeToggle";
 import type { Property } from "../../../@types/scene.types";
@@ -24,22 +25,11 @@ async function openPhonePreview(sceneId: string) {
   window.open(u.toString(), 'rcaas-phone-preview', 'popup,width=390,height=844');
 }
 
-/** One bar, left to right: where you are (home, project, the hierarchy below 1100 px),
- *  the tools (undo, redo, measure, phone preview, Preview), then the draft's state with
- *  Save and Publish, and this computer's settings and the account. Nothing in it wraps
- *  or hides the account from 1024 px up (2026-12-18). The tour's brand name, which sat
- *  here too, is edited under Look → Brand. */
-export function TopBar({ onPreview, onMeasure, sceneId, property, treeOpen, onTree }: {
-  onPreview: () => void; onMeasure: () => void; sceneId: string; property?: Property; treeOpen: boolean; onTree: () => void;
-}) {
+export function TopBar({ onPreview, onMeasure, sceneId, property }: { onPreview: () => void; onMeasure: () => void; sceneId: string; property?: Property }) {
   return (
     <div className="ed2-top">
-      {/* Plain <a>s, not <Link>: leaving the editor must tear the renderer
+      {/* A plain <a>, not <Link>: leaving the editor must tear the renderer
        *  down (LCCRender is a page singleton), which only a full load does. */}
-      <a href={property ? `/studio/${encodeURIComponent(property.id)}` : '/studio'} className="ed2-home" aria-label="Project home" title="Project home">
-        {/* the RCAAS mark: a viewfinder with a dot, as in the site's logo */}
-        <svg viewBox="0 0 24 24" aria-hidden><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" /><circle cx="12" cy="12" r="3.4" /></svg>
-      </a>
       {property && (
         <nav className="ed2-crumb" aria-label="Breadcrumb">
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the studio’s 3D renderer is a page singleton: leave with a full page load */}
@@ -48,26 +38,30 @@ export function TopBar({ onPreview, onMeasure, sceneId, property, treeOpen, onTr
           <ProjectSwitcher property={property} />
         </nav>
       )}
-      <button className="ed2-phone ed2-layers" onClick={onTree} aria-pressed={treeOpen} aria-label="Hierarchy" title="Spaces, hotspots and tracks">
-        <svg viewBox="0 0 24 24" aria-hidden><path d="M4 6h16M4 12h10M4 18h13" /></svg>
+      <div className="ed2-brand">
+        <a href={property ? `/studio/${encodeURIComponent(property.id)}` : '/studio'} className="ed2-home" aria-label="Project home" title="Project home">
+          {/* the RCAAS mark: a viewfinder with a dot, as in the site's logo */}
+          <svg viewBox="0 0 24 24" aria-hidden><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" /><circle cx="12" cy="12" r="3.4" /></svg>
+        </a>
+        <input
+          className="ed2-proj"
+          defaultValue={uiConfig.brand}
+          onChange={(e) => setUiConfig({ brand: e.target.value })}
+        />
+      </div>
+      <button className="ed2-preview" onClick={onPreview}>▶ Preview</button>
+      <button className="ed2-phone" onClick={() => openPhonePreview(sceneId)} title="Preview at phone size, in its own window (the saved version)" aria-label="Preview at phone size">
+        <svg viewBox="0 0 24 24" aria-hidden><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg>
       </button>
-      <span className="ed2-tools">
-        <span className="ed2-undo">
-          <button onClick={() => undo(sceneId)} disabled={!canUndo(sceneId)} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-          <button onClick={() => redo(sceneId)} disabled={!canRedo(sceneId)} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
-        </span>
-        <button className="ed2-phone" onClick={onMeasure} title="Measure a distance (M); correct the space's scale" aria-label="Measure">
-          <svg viewBox="0 0 24 24" aria-hidden><path d="M3 15.5 15.5 3l5.5 5.5L8.5 21z" /><path d="M7 12l2 2M10 9l2 2M13 6l2 2" /></svg>
-        </button>
-        <button className="ed2-phone" onClick={() => openPhonePreview(sceneId)} title="Preview at phone size, in its own window (the saved version)" aria-label="Preview at phone size">
-          <svg viewBox="0 0 24 24" aria-hidden><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg>
-        </button>
-        <button className="ed2-preview" onClick={onPreview} title="Walk the space as visitors will see it">▶ Preview</button>
+      <button className="ed2-phone" onClick={onMeasure} title="Measure a distance (M); correct the space's scale" aria-label="Measure">
+        <svg viewBox="0 0 24 24" aria-hidden><path d="M3 15.5 15.5 3l5.5 5.5L8.5 21z" /><path d="M7 12l2 2M10 9l2 2M13 6l2 2" /></svg>
+      </button>
+      <span className="ed2-undo">
+        <button onClick={() => undo(sceneId)} disabled={!canUndo(sceneId)} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+        <button onClick={() => redo(sceneId)} disabled={!canRedo(sceneId)} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
       </span>
-      <span className="ed2-top-sep" aria-hidden />
       <SaveToServerButton sceneId={sceneId} />
       <PublishButton sceneId={sceneId} />
-      <span className="ed2-top-sep" aria-hidden />
       <StudioQuality />
       <ThemeToggle className="ed2-theme" />
       <StudioAccount beforeLogout={() => confirmLeave(sceneId)} />

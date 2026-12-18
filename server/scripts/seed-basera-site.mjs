@@ -16,11 +16,13 @@
  * floor area: 1.4 m² a seated guest, 0.9 m² standing).
  */
 import 'dotenv/config';
+import fs from 'fs/promises';
+import path from 'path';
 import { Readable } from 'stream';
 import { DATA_DIR } from '../src/dataDir.js';
 import * as storage from '../src/storage.js';
 import { getProperty, getPublishedScene, setPropertyFeatures, setPropertyInfo } from '../src/store.js';
-import { cleanSite, readSite, writeSite } from '../src/routes/sites.js';
+import { cleanSite, readSite } from '../src/routes/sites.js';
 import { imageKind, imageSize } from '../src/routes/assets.js';
 
 const PID = 'baseras';
@@ -212,7 +214,8 @@ const draft = cleanSite({
 }, PID);
 
 const saved = (await readSite(PID)) ?? {};
-await writeSite(PID, { ...saved, draft });
+await fs.mkdir(path.join(DATA_DIR, 'sites'), { recursive: true });
+await fs.writeFile(path.join(DATA_DIR, 'sites', `${PID}.json`), JSON.stringify({ ...saved, draft }, null, 2));
 await setPropertyFeatures(PID, { website: true });
 if (!project.info?.address) await setPropertyInfo(PID, { address: 'Babar Mahal, Kathmandu, Nepal' });
 

@@ -19,14 +19,12 @@ import { demoEngineRouter } from './routes/demoEngine.js';
 import { originAllowed } from './publicUrls.js';
 import { promises as fsp } from 'node:fs';
 import { DATA_DIR } from './dataDir.js';
-import { openDocumentStore, DOCUMENT_STORE } from './docStore.js';
 import { fileURLToPath } from 'url';
 import path from 'path';
 
 // Accounts in Postgres when DATABASE_URL is set (usersStore.js): bring its tables up to date first.
-// Documents follow DOCUMENT_STORE (docStore.js); openDocumentStore refuses a mode that would read
-// a stale copy (deploy/DOCUMENTS.md).
 const db = process.env.DATABASE_URL ? await import('./db.js') : null;
+if (db) await db.migrate();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
@@ -41,27 +39,6 @@ for (const [k, min] of [['SESSION_SECRET', 32], ['EMBED_TOKEN_SECRET', 32], ['ED
     process.exit(1);
   }
 }
-let listener;
-let stopping = false;
-function stopAfterLockLoss() {
-  stopping = true;
-  console.error('[documents] Lost the PostgreSQL lock connection. Shutting down the API.');
-  if (!listener) process.exit(1);
-  listener.close(() => process.exit(1));
-  setTimeout(() => process.exit(1), 1000).unref();
-}
-try {
-  if (db) await db.migrate();
-  await openDocumentStore({ onLockLost: stopAfterLockLoss });
-} catch (err) {
-  console.error(`[server] ${err.message}`);
-  process.exit(1);
-}
-console.log(`[server] documents: ${DOCUMENT_STORE === 'postgres' ? 'PostgreSQL' : `files in ${DATA_DIR}`}`);
-app.use((req, res, next) => {
-  if (stopping) return res.status(503).json({ error: 'Service temporarily unavailable.' });
-  next();
-});
 // Which pages may call the API (publicUrls.js originAllowed): the site (CLIENT_ORIGIN), our own
 // studio, tours and client-website hosts, the API's own host (each public host hands /api to the
 // API, so the studio's cookie stays on the studio's host), and in development any localhost port
@@ -158,7 +135,6 @@ async function sameApiOn(port) {
 }
 
 function listen(port, tries = 0) {
-  if (stopping) return;
   const server = app.listen(port, process.env.HOST || (DEV ? undefined : '127.0.0.1'), () => {
     console.log(`[server] splatspace API listening on http://localhost:${port}`);
     if (port !== PORT) {
@@ -166,11 +142,10 @@ function listen(port, tries = 0) {
         '[server] or start both with "npm run dev" at the project root, which does it for you.');
     }
   });
-  listener = server;
   server.on('error', async (err) => {
     if (!DEV) { console.error(`[server] ${err.code}: unable to listen on the configured port ${port}`); process.exit(1); }
     if (err.code !== 'EADDRINUSE' || tries >= 10) throw err;
-    const stale = !db && tries === 0 ? await sameApiOn(port) : null;
+    const stale = DEV && tries === 0 ? await sameApiOn(port) : null;
     if (stale) {
       console.warn(`[server] an earlier copy of this API (pid ${stale}) still holds :${port}; stopping it`);
       try { process.kill(stale); } catch { /* already gone */ }
@@ -185,7 +160,6 @@ listen(PORT);
 
 // Websites scheduled to go live (routes/sites.js) and enquiry emails due a retry (routes/leads.js), checked every 30 s.
 const tick = () => {
-  if (stopping) return;
   publishDue().then((n) => n && console.log(`[sites] published ${n} scheduled website(s)`)).catch((err) => console.warn('[sites] schedule:', err.message));
   retryLeadEmails().then((n) => n && console.log(`[leads] sent ${n} enquiry email(s) on retry`)).catch((err) => console.warn('[leads] retry:', err.message));
   retryOutbox().then((n) => n && console.log(`[outbox] sent ${n} booking notice(s) on retry`)).catch((err) => console.warn("[outbox] retry:", err.message));

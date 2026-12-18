@@ -8,18 +8,30 @@
  * Times are the restaurant's own wall clock, in its `timezone`. A table is
  * held for `stay` minutes from its booking's start, so a start time is free
  * for a table when no live booking on it starts within `stay` minutes either
- * side. Stored as one list per project (docStore.js: data/reservations/<project>.json, or a row
- * per booking in app.reservations); every write goes through one queue per project, so two
- * guests can't both get the last table.
+ * side. Stored as data/reservations/<project>.json; every write goes through
+ * one queue per project, so two guests can't both get the last table.
  * Room bookings (stays.js) live in the same file, marked kind: 'stay'.
  */
+import fs from 'fs/promises';
+import path from 'path';
 import { randomUUID } from 'crypto';
-import * as docs from './docStore.js';
+import { DATA_DIR, writeFileWhole } from './dataDir.js';
 
+const DIR = path.join(DATA_DIR, 'reservations');
+const fileOf = (pid) => path.join(DIR, `${pid}.json`);
 export const LIVE = ['requested', 'confirmed']; // statuses that hold a table
 export const STATUSES = ['requested', 'confirmed', 'declined', 'cancelled'];
 
-export const listReservations = (pid) => docs.getReservations(pid);
+export async function listReservations(pid) {
+  try {
+    const list = JSON.parse(await fs.readFile(fileOf(pid), 'utf8'));
+    if (!Array.isArray(list)) throw new Error('Invalid reservations file: expected an array.');
+    return list;
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+}
 
 const queues = new Map();
 /** Read, change and write one project's bookings, one change at a time. */
@@ -27,7 +39,8 @@ export function withReservations(pid, change) {
   const run = (queues.get(pid) ?? Promise.resolve()).then(async () => {
     const list = await listReservations(pid);
     const out = await change(list);
-    await docs.putReservations(pid, list);
+    await fs.mkdir(DIR, { recursive: true });
+    await writeFileWhole(fileOf(pid), JSON.stringify(list, null, 2));
     return out;
   });
   queues.set(pid, run.catch(() => {}));
@@ -43,7 +56,7 @@ export function readReservations(pid) {
   return run;
 }
 
-export const removeReservations = (pid) => docs.removeReservations(pid);
+export const removeReservations = (pid) => fs.rm(fileOf(pid), { force: true });
 
 /* ------------------------------------------------------------ the clock */
 

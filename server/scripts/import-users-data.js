@@ -38,38 +38,31 @@ export async function readFileAccounts(directory) {
 }
 
 export async function importAccounts(pool, accounts) {
-  validateAccounts(accounts); // the whole source is checked before a transaction opens
+  const rows = validateAccounts(accounts);
   const client = await pool.connect();
   try {
     await client.query('begin');
-    const out = await importAccountsInto(client, accounts);
+    // The API must be stopped for cutover. This also prevents concurrent writes
+    // from racing the identity checks if another importer is accidentally run.
+    await client.query('lock table app.users in share row exclusive mode');
+    let added = 0;
+    for (const row of rows) {
+      const existing = (await client.query('select id, email from app.users where id = $1 or email = $2', [row[0], row[2]])).rows;
+      if (existing.length) {
+        if (existing.length !== 1 || existing[0].id !== row[0] || existing[0].email !== row[2]) {
+          throw new Error('An existing database account has a conflicting ID or email. Reconcile ownership before retrying; import rolled back.');
+        }
+        continue; // Preserve any password/role changes already made in PostgreSQL.
+      }
+      await client.query(`insert into app.users
+        (id, name, email, password_hash, role, password_changed_at, created_at, reset_hash, reset_expires)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, row);
+      added++;
+    }
     await client.query('commit');
-    return out;
+    return { added, skipped: rows.length - added };
   } catch (error) {
     await client.query('rollback').catch(() => {});
     throw error;
   } finally { client.release(); }
-}
-
-/** The same, inside the caller's open transaction (scripts/documents-data.js --import-missing-users). */
-export async function importAccountsInto(client, accounts) {
-  const rows = validateAccounts(accounts);
-  // The API must be stopped for cutover. This also prevents concurrent writes
-  // from racing the identity checks if another importer is accidentally run.
-  await client.query('lock table app.users in share row exclusive mode');
-  let added = 0;
-  for (const row of rows) {
-    const existing = (await client.query('select id, email from app.users where id = $1 or email = $2', [row[0], row[2]])).rows;
-    if (existing.length) {
-      if (existing.length !== 1 || existing[0].id !== row[0] || existing[0].email !== row[2]) {
-        throw new Error('An existing database account has a conflicting ID or email. Reconcile ownership before retrying; import rolled back.');
-      }
-      continue; // Preserve any password/role changes already made in PostgreSQL.
-    }
-    await client.query(`insert into app.users
-      (id, name, email, password_hash, role, password_changed_at, created_at, reset_hash, reset_expires)
-      values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, row);
-    added++;
-  }
-  return { added, skipped: rows.length - added };
 }

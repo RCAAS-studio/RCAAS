@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { spawnFor, SCENE_BY_ID, hydrateScenes, setSessionSpawn } from './scenes';
 import { getScene, getPublishedScene } from '../../lib/api';
-import { liveViewpoints, loadTracks, updateSessionViewpoint } from './viewpoints';
+import { liveViewpoints, loadTracks } from './viewpoints';
 import { transformFor, loadTransform } from './transform';
 import { walkerCfg, scaleWalkerCfg } from './walkerConfig';
 import { surfaceDistance, boxSpotInView } from './collision';
@@ -240,18 +240,6 @@ export function setLook(sceneId: string, patch: Partial<SceneLook>) {
 /** The CSS filter for a space's colour ('' as scanned). */
 export const lookFilter = (l: SceneLook | null) => (l ? `brightness(${l.brightness}) contrast(${l.contrast}) saturate(${l.saturation})` : '');
 
-/** The space's own picture (2026-12-18): a data URL until the next save uploads it (api.ts
- *  saveScene), then its /api/assets path. null = automatic: the first track's picture. */
-const pictures: Record<string, string | null> = {};
-export const pictureFor = (sceneId: string): string | null => pictures[sceneId] ?? null;
-/** What visitors are shown for the space: its own picture, else the first track's, else none. */
-export const shownPictureFor = (sceneId: string): string | null =>
-  pictureFor(sceneId) ?? liveViewpoints(sceneId).find((v) => v.thumb)?.thumb ?? null;
-export function setPicture(sceneId: string, thumb: string | null) {
-  pictures[sceneId] = thumb;
-  emit();
-}
-
 /** A scale corrected in the studio by measuring something of known length
  *  (MeasureTool): scene units per metre, saved as the doc's unitScale. It moves
  *  eye height and speeds at once; the near plane follows on the next load. */
@@ -303,7 +291,6 @@ export function loadSceneDoc(
       booking[sceneId] = saved.booking ?? null;
       colliders[sceneId] = (Array.isArray(saved.colliders) ? saved.colliders : []).map(cleanCollider);
       looks[sceneId] = cleanLook(saved.look);
-      pictures[sceneId] = typeof saved.thumb === 'string' && saved.thumb ? saved.thumb : null;
       if (force) {
         delete scaleFix[sceneId];
         hydrateScenes([{ ...saved, title: saved.title, night: saved.night ?? null,
@@ -334,22 +321,7 @@ export function loadSceneDoc(
 }
 
 /** Call after a successful save, with the exact doc that was sent. */
-export function markSaved(sceneId: string, sent: SceneDoc, storedTracks?: Track[], storedThumb?: string | null) {
-  // the picture went up as a file: hold its path from now on, unless it was changed meanwhile
-  if (storedThumb && sent.thumb?.startsWith('data:') && storedThumb !== sent.thumb) {
-    if (pictures[sceneId] === sent.thumb) pictures[sceneId] = storedThumb;
-    sent.thumb = storedThumb;
-  }
-  if (storedTracks?.length) {
-    const stored = new Map(storedTracks.map((track) => [track.id, track.thumb]));
-    const current = new Map(liveViewpoints(sceneId).map((view) => [view.id, view.thumb]));
-    sent.tracks = sent.tracks.map((track) => {
-      const thumb = stored.get(track.id);
-      if (!thumb || thumb === track.thumb || !track.thumb?.startsWith('data:')) return track;
-      if (current.get(track.id) === track.thumb) updateSessionViewpoint(sceneId, track.id, { thumb });
-      return { ...track, thumb };
-    });
-  }
+export function markSaved(sceneId: string, sent: SceneDoc) {
   serverDocs[sceneId] = sent as SavedDoc;
   savedJson[sceneId] = JSON.stringify(sent);
   emit();
@@ -408,7 +380,6 @@ export function sceneDocFor(sceneId: string): SceneDoc {
       audio: v.audio ?? null,
       ...(v.transcript ? { transcript: v.transcript } : {}),
       seconds: totalSeconds,
-      ...(v.ease === 'linear' ? { ease: 'linear' as const } : {}),
       thumb: v.thumb ?? null
     };
   });
@@ -452,7 +423,6 @@ export function sceneDocFor(sceneId: string): SceneDoc {
     tracks,
     booking: bookingFor(sceneId),
     look: lookFor(sceneId),
-    thumb: pictureFor(sceneId),
     ...(scaleFix[sceneId] ? { unitScale: scaleFix[sceneId] } : {}),
     night: conf?.night ?? null,
     building: conf?.building ?? '',
@@ -479,7 +449,7 @@ export function blankSceneDoc(
     splat: { format, variants },
     transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
     unitScale: 1,
-    spawn: { position: format === 'image360' ? [0, 1.65, 0] : [0, 1.7, 3], yaw: 0, eyeHeight: 1.65 },
+    spawn: { position: [0, 1.7, 3], yaw: 0, eyeHeight: 1.65 },
     camera: { fov: 60, near: 0.25, far: 300, mode: 'viewpoint' },
     viewpoints: [],
     hotspots: [],

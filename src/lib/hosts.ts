@@ -164,12 +164,6 @@ export const studioHref = (path: string, absolute = false) =>
 /** Every live tour: tours.rcaas.tech when the tours have their own host, else /gallery. */
 export const galleryHref = () => (TOURS_HOST ? `${HOSTS.tours!.origin}/` : '/gallery');
 
-/** A page of the public site, linked from the tours host's copy of its nav (2026-12-18):
- *  rcaas.tech's address when the tours have their own host, else the path as it is.
- *  Live tours is the tours host's own home. */
-export const mainHref = (path: string) =>
-  path.startsWith('/gallery') ? galleryHref() : TOURS_HOST ? `${SITE_URL}${path}` : path;
-
 /** One space's tour (`/tour?space=`), e.g. for embed snippets and share links. */
 export const tourHref = (space: string, absolute = false, query = '') => {
   const path = `/tour?space=${enc(space)}${query}`;

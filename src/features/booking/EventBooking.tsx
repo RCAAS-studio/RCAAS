@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { contactProblem } from '../../lib/contactRules';
 import {
-  assetPathUrl, getEventCalendar, getPreviewEventCalendar, requestEvent, sendBookingPlan, PLAN_FILES, type EventCalendar, type EventHall, type EventSession, type SiteEvents
+  assetPathUrl, getEventCalendar, requestEvent, sendBookingPlan, PLAN_FILES, type EventCalendar, type EventHall, type EventSession, type SiteEvents
 } from '../../lib/api';
 import { WaitlistForm } from './WaitlistForm';
 import { HallCalendar } from './HallCalendar';
@@ -46,14 +46,14 @@ export function EventBooking({ project, events, preview = false, initialHall = '
   const [guests, setGuests] = useState('');
   const [occasion, setOccasion] = useState('');
   const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '', website: '' });
-  const [renderedAt, setRenderedAt] = useState(() => Date.now());
+  const [renderedAt] = useState(() => Date.now());
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ hall: string; date: string; session: string; occasion: string; email: boolean; planSent: boolean } | null>(null);
   const [plan, setPlan] = useState<File | null>(null);
 
   const load = useCallback(() => {
-    (preview ? getPreviewEventCalendar : getEventCalendar)(project).then(setCal).catch((e: Error) => { setCal(null); setError(e.message); });
+    if (!preview) getEventCalendar(project).then(setCal).catch(() => setCal(null));
   }, [project, preview]);
   useEffect(load, [load]);
 
@@ -65,7 +65,7 @@ export function EventBooking({ project, events, preview = false, initialHall = '
   const free = (hallId: string, s: EventSession) => !held(hallId).some((x) => clash(x, s));
   const most = chosen ? Math.max(chosen.seated, chosen.standing) : 0;
   const n = Number(guests);
-  const ready = !!cal && !!chosen && date >= cal.first && date <= cal.last && !!session && free(chosen.id, session) && Number.isInteger(n) && n >= 1 && n <= most && !!occasion;
+  const ready = !!chosen && !!date && !!session && free(chosen.id, session) && Number.isInteger(n) && n >= 1 && n <= most && !!occasion;
   // a taken part of the day can be waited for (2026-11-01): the one half taken, or the whole day when both are
   const dayTaken = !!chosen && !!date && !free(chosen.id, 'day'), eveningTaken = !!chosen && !!date && !free(chosen.id, 'evening');
   const waitFor: EventSession | null = dayTaken && eveningTaken ? 'full' : dayTaken ? 'day' : eveningTaken ? 'evening' : null;
@@ -83,7 +83,7 @@ export function EventBooking({ project, events, preview = false, initialHall = '
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sending || !ready || !chosen || !session || preview) return;
+    if (!ready || !chosen || !session || preview) return;
     if (!form.name.trim() || !form.phone.trim()) return setError('Add your name and phone, so we can confirm.');
     const problem = contactProblem(form);
     if (problem) return setError(problem);
@@ -115,7 +115,7 @@ export function EventBooking({ project, events, preview = false, initialHall = '
             <p>{done.occasion} in {done.hall}, {day(done.date)} ({done.session.toLowerCase()}).</p>
             <p className="tb-dim">We&apos;ll be in touch by phone{done.email ? ' or email' : ''} shortly. Nothing is booked until we confirm.</p>
             {!done.planSent && <p className="tb-err">Your plan didn&apos;t send. Email it to us, or bring it when we call.</p>}
-            <button type="button" className="tb-ghost" onClick={() => { setRenderedAt(Date.now()); setDone(null); }}>Plan another event</button>
+            <button type="button" className="tb-ghost" onClick={() => setDone(null)}>Plan another event</button>
           </div>
         ) : (
           <>
@@ -131,7 +131,6 @@ export function EventBooking({ project, events, preview = false, initialHall = '
             </div>
 
             <Step n={2} done={!!date && !!session} title="Day" />
-            <p className="tb-dim tb-fine">Venue time zone · {events.timezone}</p>
             {cal ? (
               <div className="eb-field">
                 <span className="tb-dim">The day of your event</span>
@@ -139,7 +138,10 @@ export function EventBooking({ project, events, preview = false, initialHall = '
                   heldOn={(d) => (chosen ? cal.taken[chosen.id]?.[d] ?? [] : [])} onChange={(d) => { setDate(d); setError(''); }} />
               </div>
             ) : (
-              <div className="eb-field"><p className="tb-dim">{error || 'Loading available dates…'}</p><button type="button" className="tb-ghost" onClick={load}>Refresh availability</button></div>
+              <label className="eb-field">
+                <span className="tb-dim">The day of your event</span>
+                <input type="date" value={date} onChange={(e) => { setDate(e.target.value); setError(''); }} />
+              </label>
             )}
             <div className="eb-sessions" role="group" aria-label="Part of the day">
               {SESSIONS.map(([k, label]) => {

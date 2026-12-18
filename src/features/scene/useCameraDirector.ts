@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { isCameraInput } from './cameraInput';
-import { buildTrack, easeFn, poseOn, type BuiltTrack } from './trackPath';
 import type { Viewpoint } from '../../@types/viewpoint.types';
 
 /**
@@ -23,6 +22,7 @@ import type { Viewpoint } from '../../@types/viewpoint.types';
  * the same input whether or not a flight is running, so the guided tour can
  * end in the pause between two views as well (tourSequence.ts).
  */
+const smootherstep = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 const UP = new THREE.Vector3(0, 1, 0);
 
 function quatLookingAt(
@@ -45,10 +45,6 @@ interface FlightAnim {
   fovs: [number, number] | null;
   seconds: number;
   elapsed: number;
-  ease: (t: number) => number;
-  /** The studio timeline's preview: the track's own path only (trackPath.ts), reporting its progress. */
-  own?: BuiltTrack;
-  onTick?: (u: number) => void;
   onDone?: (arrived: boolean) => void;
 }
 
@@ -120,39 +116,11 @@ export function useCameraDirector({ onArrive, onInput }: { onArrive?: () => void
         fovs: viewpoint.fov ? [camera.fov, viewpoint.fov] : null,
         seconds: Math.max(0.4, viewpoint.seconds ?? 4),
         elapsed: 0,
-        ease: easeFn(viewpoint.ease),
         onDone
       };
       flying.current = true;
     },
     [camera, scratchM]
-  );
-
-  /** The studio timeline (2026-12-18): play the track's own path from fraction `from` (0–1),
-   *  pausable with stop(); onTick hears the fraction each frame. */
-  const preview = useCallback(
-    (viewpoint: Viewpoint, { from = 0, onTick, onDone }: { from?: number; onTick?: (u: number) => void; onDone?: (arrived: boolean) => void } = {}) => {
-      const own = buildTrack(viewpoint);
-      if (!own) return;
-      if (flying.current) finish(false);
-      const start = from >= 0.999 ? 0 : Math.max(0, from); // at the end, play from the start again
-      anim.current = { curve: own.curve, quats: own.quats, fovs: null, seconds: own.seconds, elapsed: start * own.seconds, ease: own.ease, own, onTick, onDone };
-      flying.current = true;
-    },
-    [finish]
-  );
-
-  /** The camera at fraction u of a track's own path (the timeline's scrubber); stops any flight. */
-  const seek = useCallback(
-    (viewpoint: Viewpoint, u: number) => {
-      const own = buildTrack(viewpoint);
-      if (!own) return;
-      if (flying.current) finish(false);
-      poseOn(own, u, camera.position, camera.quaternion);
-      camera.updateMatrixWorld();
-      onArriveRef.current?.();
-    },
-    [camera, finish]
   );
 
   // Abort on any manual camera input (cameraInput.ts): a key not typed into a
@@ -185,14 +153,7 @@ export function useCameraDirector({ onArrive, onInput }: { onArrive?: () => void
 
     a.elapsed += Math.min(delta, 0.05);
     const u = Math.min(a.elapsed / a.seconds, 1);
-    if (a.own) {
-      poseOn(a.own, u, camera.position, camera.quaternion);
-      camera.updateMatrixWorld();
-      a.onTick?.(u);
-      if (u >= 1) finish(true);
-      return;
-    }
-    const te = a.ease(u);
+    const te = smootherstep(u);
 
     camera.position.copy(a.curve.getPointAt(te));
 
@@ -219,5 +180,5 @@ export function useCameraDirector({ onArrive, onInput }: { onArrive?: () => void
     if (u >= 1) finish(true);
   });
 
-  return { play, stop, preview, seek, flyingRef: flying };
+  return { play, stop, flyingRef: flying };
 }

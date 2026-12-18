@@ -1,7 +1,7 @@
 'use client';
 
 import { useEscape } from '../../hooks/useEscape';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { contactProblem } from '../../lib/contactRules';
 import {
   getAvailability, getPreviewAvailability, reserveTable, type Availability, type SiteBooking
@@ -50,23 +50,13 @@ export function TableCard({ project, booking, venue, places, onPlace, initialTab
   const [renderedAt] = useState(() => Date.now());
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const availabilityRequest = useRef(0);
   const [done, setDone] = useState<{ label: string; date: string; time: string; party: number } | null>(null);
 
-  const load = async (date?: string) => {
-    const generation = ++availabilityRequest.current;
-    setLoading(true);
-    try {
-      const a = await (preview ? getPreviewAvailability : getAvailability)(project, date, booking.outlet);
-      if (generation === availabilityRequest.current) setAvail(a);
-    } catch (e) {
-      if (generation === availabilityRequest.current) { setAvail(null); setError((e as Error).message); }
-    } finally {
-      if (generation === availabilityRequest.current) setLoading(false);
-    }
-  };
-  useEffect(() => { load(); }, [project, booking.outlet, preview]); // eslint-disable-line react-hooks/exhaustive-deps -- booking identity
+  const load = (date?: string) =>
+    (preview ? getPreviewAvailability : getAvailability)(project, date, booking.outlet)
+      .then((a) => { if (a) setAvail(a); })
+      .catch((e: Error) => setError(e.message));
+  useEffect(() => { load(); }, [project]); // eslint-disable-line react-hooks/exhaustive-deps -- once per project
 
   const byId = (id: string) => booking.tables.find((x) => x.id === id);
   const fits = (id: string) => (byId(id)?.seats ?? 0) >= party;
@@ -84,7 +74,7 @@ export function TableCard({ project, booking, venue, places, onPlace, initialTab
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sending || loading || !avail || !pickedTime || preview) return;
+    if (!avail || !pickedTime || preview) return;
     if (!form.name.trim() || !form.phone.trim()) return setError(t('Add your name and phone, so we can confirm.'));
     const problem = contactProblem(form);
     if (problem) return setError(t(problem));
@@ -137,7 +127,7 @@ export function TableCard({ project, booking, venue, places, onPlace, initialTab
                 <Cal />
                 <span className="vw-sheet-field-txt">
                   <span>{t('Day')}</span>
-                  <select value={avail?.date ?? ''} disabled={!avail || loading} onChange={(e) => { setTime(''); setError(''); load(e.target.value); }}>
+                  <select value={avail?.date ?? ''} disabled={!avail} onChange={(e) => { setTime(''); load(e.target.value); }}>
                     {avail?.dates.filter((d) => !d.closed).map((d) => (
                       <option key={d.date} value={d.date}>
                         {d.date === avail.today ? `${t('Today')}, ` : ''}{day(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}
@@ -160,8 +150,8 @@ export function TableCard({ project, booking, venue, places, onPlace, initialTab
               <label className="vw-sheet-field">
                 <Clock />
                 <span className="vw-sheet-field-txt">
-                  <span>{t('Time')} · {booking.timezone}</span>
-                  <select value={pickedTime} disabled={!slots.length || loading} onChange={(e) => setTime(e.target.value)}>
+                  <span>{t('Time')}</span>
+                  <select value={pickedTime} disabled={!slots.length} onChange={(e) => setTime(e.target.value)}>
                     {slots.length ? slots.map((s) => <option key={s.time} value={s.time}>{s.time}</option>)
                       : <option value="">{avail ? t('No times left this day.') : t('Loading…')}</option>}
                   </select>
@@ -204,10 +194,8 @@ export function TableCard({ project, booking, venue, places, onPlace, initialTab
               <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
             </label>
 
-            {loading && <p role="status" className="vw-sheet-fine">{t('Loading…')}</p>}
-            {error && <p className="vw-sheet-err" role="alert">{error}</p>}
-            {error && !avail && !loading && <button type="button" className="vw-sheet-link" onClick={() => { setError(''); load(); }}>{t('Try again')}</button>}
-            <button className="vw-sheet-go" type="submit" disabled={sending || loading || !pickedTime || preview}>
+            {error && <p className="vw-sheet-err">{error}</p>}
+            <button className="vw-sheet-go" type="submit" disabled={sending || !pickedTime || preview}>
               {preview ? t('Preview: bookings open once you publish') : sending ? t('Sending…') : t('Request table')}
             </button>
             <p className="vw-sheet-fine vw-sheet-center">{t('We’ll confirm by phone or email. Nothing is booked until we do.')}</p>

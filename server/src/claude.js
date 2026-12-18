@@ -11,7 +11,9 @@
  * from output_config.format. A safety decline is re-run server-side on the model
  * Anthropic recommends (fallbacks: "default", on the models that take it).
  */
-import * as docs from './docStore.js';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR, writeFileWhole } from './dataDir.js';
 import { withWriteLock } from './writeQueue.js';
 const API = () => process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com/v1/messages';
 export const claudeOn = () => !!process.env.ANTHROPIC_API_KEY;
@@ -23,17 +25,20 @@ const FALLBACK = /^claude-(fable-5-1|opus-5-5|opus-5|sonnet-5-5)$/;
 const fail = (message, status = 502) => Object.assign(new Error(message), { status });
 
 /* Spend: every answer's tokens are counted per calendar month (UTC) in
- * DATA_DIR/ai-usage.json (docStore.js settings, or app.settings 'ai-usage'); with AI_MONTHLY_TOKENS set, calls stop (429) once
+ * DATA_DIR/ai-usage.json; with AI_MONTHLY_TOKENS set, calls stop (429) once
  * input + output tokens reach it, until the month turns. Unset: no cap. */
+const USAGE = path.join(DATA_DIR, 'ai-usage.json');
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 export async function aiUsage() {
   const fresh = { month: thisMonth(), calls: 0, inputTokens: 0, outputTokens: 0 };
-  const u = await docs.get('settings', 'ai-usage');
-  return { ...(u?.month === fresh.month ? u : fresh), limit: Number(process.env.AI_MONTHLY_TOKENS) || null };
+  try {
+    const u = JSON.parse(await fs.readFile(USAGE, 'utf8'));
+    return { ...(u?.month === fresh.month ? u : fresh), limit: Number(process.env.AI_MONTHLY_TOKENS) || null };
+  } catch (e) { if (e.code === 'ENOENT') return { ...fresh, limit: Number(process.env.AI_MONTHLY_TOKENS) || null }; throw e; }
 }
 const countUsage = (usage) => withWriteLock('ai-usage', async () => {
   const u = await aiUsage();
-  await docs.put('settings', 'ai-usage', { month: u.month, calls: u.calls + 1, inputTokens: u.inputTokens + (usage?.input_tokens ?? 0), outputTokens: u.outputTokens + (usage?.output_tokens ?? 0) });
+  await writeFileWhole(USAGE, JSON.stringify({ month: u.month, calls: u.calls + 1, inputTokens: u.inputTokens + (usage?.input_tokens ?? 0), outputTokens: u.outputTokens + (usage?.output_tokens ?? 0) }));
 });
 
 /**

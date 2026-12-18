@@ -19,8 +19,7 @@ import type { MeshModel } from './meshModel';
 
 const RADIUS = 40; // m: well inside the camera's far plane
 
-export function loadPanoVideo(url: string, signal: AbortSignal): Promise<MeshModel> {
-  signal.throwIfAborted();
+export function loadPanoVideo(url: string, onProgress: (p: number) => void): Promise<MeshModel> {
   const video = document.createElement('video');
   video.crossOrigin = 'anonymous';
   video.muted = true;
@@ -31,26 +30,23 @@ export function loadPanoVideo(url: string, signal: AbortSignal): Promise<MeshMod
   video.src = url;
 
   return new Promise((resolve, reject) => {
-    const release = (error: unknown) => {
-      cleanup();
-      video.removeAttribute('src');
-      video.load();
-      reject(error);
+    const fail = () => { cleanup(); reject(new Error(`[pano] ${url} did not load`)); };
+    const progress = () => {
+      if (video.duration > 0 && video.buffered.length) onProgress(Math.min(0.95, video.buffered.end(0) / video.duration));
     };
-    const fail = () => release(new Error(`[pano] ${url} did not load`));
-    const abort = () => release(signal.reason);
     const ready = () => {
       cleanup();
+      onProgress(1);
       resolve(panoHandle(video));
     };
     const cleanup = () => {
       video.removeEventListener('loadeddata', ready);
       video.removeEventListener('error', fail);
-      signal.removeEventListener('abort', abort);
+      video.removeEventListener('progress', progress);
     };
     video.addEventListener('loadeddata', ready);
     video.addEventListener('error', fail);
-    signal.addEventListener('abort', abort, { once: true });
+    video.addEventListener('progress', progress);
     video.load();
   });
 }
@@ -61,38 +57,24 @@ export function loadPanoVideo(url: string, signal: AbortSignal): Promise<MeshMod
  * GPU's texture limit, lower on weak devices), so a 12K photo still opens on
  * a phone. The original file is never changed.
  */
-export async function loadPanoImage(
-  url: string, onProgress: (p: number) => void, maxWidth: number, signal: AbortSignal, onDecode: () => void
-): Promise<MeshModel> {
-  const res = await fetch(url, { credentials: 'include', signal });
+export async function loadPanoImage(url: string, onProgress: (p: number) => void, maxWidth: number): Promise<MeshModel> {
+  const res = await fetch(url, { credentials: 'include' });
   if (!res.ok || !res.body) throw new Error(`[pano] ${url} answered ${res.status}`);
   const total = Number(res.headers.get('content-length')) || 0;
   const reader = res.body.getReader();
   const parts: Uint8Array[] = [];
   let got = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value);
-      got += value.length;
-      if (total) onProgress(Math.min(1, got / total));
-    }
-  } finally { reader.releaseLock(); }
-  signal.throwIfAborted();
-  onDecode();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    if (total) onProgress(Math.min(0.9, (got / total) * 0.9));
+  }
   const src = URL.createObjectURL(new Blob(parts as BlobPart[], { type: res.headers.get('content-type') || 'image/jpeg' }));
   const img = new Image();
   img.src = src;
-  const abort = () => img.removeAttribute('src');
-  signal.addEventListener('abort', abort, { once: true });
-  try {
-    await img.decode();
-    signal.throwIfAborted();
-  } finally {
-    signal.removeEventListener('abort', abort);
-    URL.revokeObjectURL(src);
-  }
+  try { await img.decode(); } finally { URL.revokeObjectURL(src); }
   let source: HTMLImageElement | HTMLCanvasElement = img;
   if (img.naturalWidth > maxWidth) {
     // ponytail: decoded at full size first; a 16K photo needs ~0.5 GB while it is resized.
@@ -100,7 +82,6 @@ export async function loadPanoImage(
     c.width = maxWidth;
     c.height = Math.round((maxWidth * img.naturalHeight) / img.naturalWidth);
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    img.removeAttribute('src');
     source = c;
   }
   onProgress(1);
@@ -108,10 +89,7 @@ export async function loadPanoImage(
   texture.generateMipmaps = false; // seen close to 1:1; mipmaps would add a third more GPU memory
   texture.minFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
-  return skyHandle(texture, 'pano-image', () => {
-    img.removeAttribute('src');
-    if (source instanceof HTMLCanvasElement) source.width = source.height = 0;
-  });
+  return skyHandle(texture, 'pano-image', () => { img.src = ''; });
 }
 
 function panoHandle(video: HTMLVideoElement): MeshModel {

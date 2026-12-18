@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 import { RoutePath } from '../types';
 import { SITE_METADATA } from '../data/siteData';
 import { SplatEmbed } from '../components/SplatEmbed';
-import { CHILANCHO_TOUR } from '../home/data';
 import { buttonClass, eyebrowClass } from '../components/ui';
 import { sendLead } from '../lib/leads';
 import { checkContactFields } from '../../../lib/contactRules';
@@ -29,6 +28,8 @@ interface Feature {
   line: string;
 }
 
+// The demo the owner confirmed (2026-11-03): Chilancho in its own external XGRIDS viewer, not hosted on RCAAS Studio.
+const CHILANCHO_VIEWER = 'https://lcc-viewer.xgrids.com/pub/dbdxnc-chalincho_hd';
 
 const AVAILABLE_NOW: Feature[] = [
   {
@@ -246,8 +247,8 @@ export const PlatformPage: React.FC<PlatformPageProps> = ({ onNavigate }) => {
 
           <p className="mt-4 text-xs font-mono text-zinc-500">
             Chilancho Stupa, Kirtipur ·{' '}
-            <a href={CHILANCHO_TOUR} className="font-semibold text-accent hover:text-accent-strong">
-              open the full tour
+            <a href={CHILANCHO_VIEWER} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent hover:text-accent-strong">
+              open it in the XGRIDS viewer ↗
             </a>
           </p>
         </section>

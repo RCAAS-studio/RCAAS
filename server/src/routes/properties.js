@@ -13,19 +13,15 @@
 import { Router } from 'express';
 import {
   listProperties, getProperty, createProperty, renameProperty, deleteProperty, listScenes, findProperty, setPropertyAddress, addressOf,
-  addPropertyMember, removePropertyMember, propertyIsVisible, propertyStaffSees, propertyIsManageable, propertyIsClaimable, claimProperty, setPropertyTheme, setPropertyInfo, setLeadEmails, setPropertyFeatures, FEATURES, setPropertyStatus, setPropertyKind, setPropertyCover
+  addPropertyMember, removePropertyMember, propertyIsVisible, propertyStaffSees, propertyIsManageable, propertyIsClaimable, claimProperty, setPropertyTheme, setPropertyInfo, setLeadEmails, setPropertyFeatures, FEATURES, setPropertyStatus, setPropertyKind
 } from '../store.js';
 import { listLeads, leadsCsv } from '../leadsStore.js';
 import { monthStats, monthOf } from '../stats.js';
-import { getScene, getPublishedScene } from '../store.js';
+import { getScene } from '../store.js';
 import express from 'express';
 import { Readable } from 'stream';
 import * as storage from '../storage.js';
 import { imageKind } from './assets.js';
-import { storeImageAsset } from './scenes.js';
-import { assertAssetReferences, readAssetAccess } from '../assetAccess.js';
-import { rateLimiter } from '../rateLimit.js';
-import { assetRecord } from '../assetCatalog.js';
 import { requireEditorSession } from '../middleware/auth.js';
 import { getUserById, getUserByEmail } from '../usersStore.js';
 import { freshSession as fresh, refuseStaff } from '../access.js';
@@ -58,24 +54,9 @@ propertiesRouter.get('/:id/theme', wrap(async (req, res) => {
   if (!p) return res.status(404).json(NOT_FOUND);
   res.json({
     id: p.id, address: addressOf(p), title: p.title, theme: p.theme ?? {}, whatsapp: p.info?.whatsapp ?? null,
-    features: { enquiries: p.features.enquiries, reservations: p.features.reservations },
-    cover: await publicCover(p)
+    features: { enquiries: p.features.enquiries, reservations: p.features.reservations }
   });
 }));
-
-/** The cover as visitors may see it (the project page resolves a space against its live spaces):
- *  an uploaded picture only once the asset graph serves it publicly, i.e. a space is live. */
-async function publicCover(p) {
-  const c = p.cover;
-  if (!c) return null;
-  const at = { x: c.x ?? 0.5, y: c.y ?? 0.5 };
-  if (c.image) {
-    const [, , , id, file] = c.image.split('/');
-    return (await readAssetAccess(null, id, file)).public ? { image: c.image, ...at } : null;
-  }
-  const scene = c.space ? await getPublishedScene(c.space).catch(() => null) : null;
-  return scene?.propertyId === p.id ? { space: c.space, ...at } : null;
-}
 
 /** Owner or admin: the project, or the reason they can't change it. */
 async function manageable(req, res) {
@@ -317,50 +298,6 @@ propertiesRouter.delete('/:id/:image(logo|favicon)', requireEditorSession, wrap(
   for (const ext of ['png', 'jpg', 'webp']) await storage.remove(`brand_${p.id}`, `${image}.${ext}`);
   const next = await setPropertyTheme(p.id, { [image]: null });
   await record(req, p.id, `removed the ${image}`, p.title);
-  res.json(next);
-}));
-
-/** The project's cover (2026-12-18). An uploaded picture is stored first (POST cover-image) and
- *  chosen with PUT cover, so the studio can preview it; visitors see it only once the project
- *  has a published space (assetAccess.js). Owner only, as the logo. */
-const COVER_MAX = 4 * 1024 * 1024;
-const COVER_PATH = /^\/api\/assets\/ast_cover_[a-f0-9]{40}\/cover\.(?:jpg|png|webp)$/;
-const coverRate = rateLimiter(60);
-const unit = (v) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : 0.5);
-// Store a picture for the project's cover (raw JPEG, PNG or WebP, 640–4096 px wide). Not used until PUT /:id/cover.
-propertiesRouter.post('/:id/cover-image', requireEditorSession, express.raw({ type: () => true, limit: COVER_MAX }), wrap(async (req, res) => {
-  const p = await manageable(req, res);
-  if (!p) return;
-  const session = await fresh(req);
-  if (coverRate(session?.sub ?? req.ip)) return res.status(429).json({ error: 'Too many cover uploads. Try again in a few minutes.' });
-  const image = await storeImageAsset(req.body, { owner: session?.sub ?? null, propertyId: p.id, kind: 'cover', minWidth: 640 });
-  if (!image) return res.status(415).json({ error: 'Use a JPEG, PNG or WebP picture 640 to 4096 pixels wide.' });
-  res.json({ image });
-}), (err, req, res, next) => {
-  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'That picture is over 4 MB. Choose it again: the studio makes it smaller first.' });
-  next(err);
-});
-
-// Choose the cover: { image, x, y } (a stored cover picture), { space, x, y } (one of the
-// project's spaces' pictures), or {} / null to go back to the automatic one.
-propertiesRouter.put('/:id/cover', requireEditorSession, wrap(async (req, res) => {
-  const p = await manageable(req, res);
-  if (!p) return;
-  const body = req.body && typeof req.body === 'object' ? req.body : {};
-  let cover = null;
-  if (body.image != null) {
-    if (typeof body.image !== 'string' || !COVER_PATH.test(body.image) || (await assetRecord(body.image.split('/')[3]))?.status !== 'ready') {
-      return res.status(400).json({ error: 'Upload the cover picture from the studio, then choose it.' });
-    }
-    await assertAssetReferences(await fresh(req), { image: body.image });
-    cover = { image: body.image, x: unit(body.x), y: unit(body.y) };
-  } else if (body.space != null) {
-    const scene = typeof body.space === 'string' ? await getScene(body.space) : null;
-    if (!scene || scene.propertyId !== p.id) return res.status(400).json({ error: 'Pick one of this project’s spaces.' });
-    cover = { space: scene.id, x: unit(body.x), y: unit(body.y) };
-  }
-  const next = await setPropertyCover(p.id, cover);
-  await record(req, p.id, cover ? 'changed the project cover' : 'went back to the automatic cover', p.title);
   res.json(next);
 }));
 

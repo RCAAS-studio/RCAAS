@@ -8,9 +8,7 @@ import { projected } from '../features/hotspots/hotspotProjector';
 /** Visit and time counts for the monthly client report (server/src/stats.js).
  *  sendBeacon with text/plain: it survives the tab closing and needs no preflight. */
 type Beacon = { space: string; visit?: true; src?: string; seconds?: number; looked?: Record<string, number>; hotspot?: string; first?: true; intent?: Intent };
-const sitePreview = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('preview') === 'site';
 function send(body: Beacon) {
-  if (sitePreview()) return;
   try {
     navigator.sendBeacon(`${API_BASE_URL}/api/stats`, new Blob([JSON.stringify(body)], { type: 'text/plain' }));
   } catch { /* counting must never break the tour */ }
@@ -22,7 +20,7 @@ function send(body: Beacon) {
  *  leaving the space, hiding the tab or closing it. */
 export function useVisitBeacon(space: string) {
   useEffect(() => {
-    if (!isPublicTour() || !space || sitePreview()) return;
+    if (!isPublicTour() || !space) return;
     send({ space, visit: true, ...(visitSource() ? { src: visitSource()! } : {}) });
     let since = document.visibilityState === 'visible' ? Date.now() : 0;
     // each second: the hotspots on screen near its middle (the middle half across, 60% down)

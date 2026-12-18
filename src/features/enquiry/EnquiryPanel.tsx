@@ -54,12 +54,11 @@ interface EnquiryPanelProps {
   whatsapp?: string | null;
   /** False when the project takes no enquiries (its features): only the WhatsApp chat, if it has one. */
   enquiries?: boolean;
-  preview?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
-export function EnquiryPanel({ sceneId, sceneName, propertyId, label, hotspot, whatsapp, enquiries = true, preview = false, open: openProp, onOpenChange }: EnquiryPanelProps) {
+export function EnquiryPanel({ sceneId, sceneName, propertyId, label, hotspot, whatsapp, enquiries = true, open: openProp, onOpenChange }: EnquiryPanelProps) {
   const t = useT();
   // Asked from inside a space, the enquiry is about that space unless they
   // say otherwise: it's chosen for them. (The project page's form isn't.)
@@ -74,11 +73,10 @@ export function EnquiryPanel({ sceneId, sceneName, propertyId, label, hotspot, w
   const [error, setError] = useState('');
   const [renderedAt] = useState(() => Date.now());
 
-  const set = (k: string, v: string) => { setValues((prev) => ({ ...prev, [k]: v })); setError(''); };
+  const set = (k: string, v: string) => setValues((prev) => ({ ...prev, [k]: v }));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (preview || status === 'sending' || status === 'done') return;
     for (const f of REQUIRED) {
       if (!values[f]?.trim()) {
         setError(t(`Add your ${LABEL[f].toLowerCase()} so the team can reach you.`));
@@ -102,7 +100,7 @@ export function EnquiryPanel({ sceneId, sceneName, propertyId, label, hotspot, w
   };
 
   if (!enquiries) {
-    return whatsapp && !preview ? (
+    return whatsapp ? (
       <a className="vw-cta-btn" target="_blank" rel="noopener noreferrer" onClick={() => countIntent(sceneId, 'whatsapp')}
         href={whatsappHref(whatsapp, sceneId !== 'hub' && sceneName
           ? t('Hi! I’m looking at {place} in your virtual tour.', { place: sceneName })
@@ -138,7 +136,7 @@ export function EnquiryPanel({ sceneId, sceneName, propertyId, label, hotspot, w
                 <h2>{label ?? t('Ask about this space')}</h2>
                 <p className="vw-sheet-sub">{sceneName ? t('About {place}', { place: sceneName }) : t('Send an enquiry')}</p>
 
-                {whatsapp && !preview && (
+                {whatsapp && (
                   <a
                     className="vw-sheet-go vw-sheet-wa" target="_blank" rel="noopener noreferrer"
                     href={whatsappHref(whatsapp, sceneId !== 'hub' && sceneName
@@ -193,9 +191,9 @@ export function EnquiryPanel({ sceneId, sceneName, propertyId, label, hotspot, w
                   />
                 </label>
 
-                {error && <p className="vw-sheet-err" role="alert">{error}</p>}
-                <button className="vw-sheet-go" type="submit" disabled={preview || status === 'sending'}>
-                  {preview ? t('Preview: enquiries open once you publish') : status === 'sending' ? t('Sending…') : t('Send enquiry')}
+                {error && <p className="vw-sheet-err">{error}</p>}
+                <button className="vw-sheet-go" type="submit" disabled={status === 'sending'}>
+                  {status === 'sending' ? t('Sending…') : t('Send enquiry')}
                 </button>
                 <p className="vw-sheet-fine vw-sheet-center">{t('Name and phone are all we need.')}</p>
               </form>

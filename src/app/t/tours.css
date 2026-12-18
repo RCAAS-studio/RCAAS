@@ -1,13 +1,7 @@
 /* tours.rcaas.tech's home (app/t/page.tsx), redrawn 2026-12-17: every live tour, by project.
  * Dark like the tour itself, RCAAS rose as the one accent, Inter with JetBrains Mono for the small
- * labels, and the viewer's viewfinder corners and scan line. Motion is CSS only and stops with reduced
- * motion. Since 2026-12-18 it wears rcaas.tech's own nav (PublicNav) and scrolls the window, as rcaas.tech
- * does, so the nav folds and draws its scan line the same way (globals.css locks html/body for the 3D app). */
-html:has(.tg), html:has(.tg) body { height: auto; overflow: visible; }
-html:has(.tg) { scroll-behavior: smooth; }
-html:has(.tg.tg) body { background: #0a0a0b; }
-/* over this dark page the see-through white reads grey: solid, as it looks on rcaas.tech */
-html:has(.tg) .rcaas .snav:not([data-menu]) { background: #fff; }
+ * labels, and the viewer's viewfinder corners and scan line. The page is its own scroll container
+ * (globals.css locks body for the 3D app). Motion is CSS only and stops with reduced motion. */
 
 .tg {
   --bg: #0a0a0b;
@@ -23,22 +17,20 @@ html:has(.tg) .rcaas .snav:not([data-menu]) { background: #fff; }
   --sans: var(--font-inter), Helvetica, Arial, sans-serif;
   --mono: var(--font-ui), ui-monospace, monospace;
   --wrap: min(1240px, calc(100% - 48px));
-  min-height: 100dvh;
-  overflow-x: clip;
+  position: fixed;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   color: var(--ink);
   background: var(--bg);
   font: 400 16px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
   color-scheme: dark;
+  scroll-behavior: smooth;
 }
 .tg a { color: inherit; text-decoration: none; }
 .tg img { display: block; }
 .tg :focus-visible { outline: 2px solid var(--rose-2); outline-offset: 3px; border-radius: 8px; }
-.tg-search { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 24px; }
-.tg-search label { width: 100%; color: var(--dim); font-size: 14px; }
-.tg-search input { flex: 1 1 240px; max-width: 440px; min-width: 0; padding: 13px 16px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; }
-.tg-search a, .tg-empty a { text-decoration: underline; text-underline-offset: 3px; }
-.tg-result { color: var(--dim); margin: 0 0 18px; font-size: 14px; }
 
 /* a viewfinder's four corners, drawn as eight short bars (as the tour's .vw-vf) */
 .tg-vf {
@@ -79,6 +71,7 @@ html:has(.tg) .rcaas .snav:not([data-menu]) { background: #fff; }
 .tg-btn:hover svg { translate: 3px 0; }
 .tg-btn-ghost { color: var(--ink); background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px var(--line-2); }
 .tg-btn-ghost:hover { background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26); }
+.tg-btn-sm { padding: 10px 16px; font-size: 13.5px; }
 
 .tg-kicker { margin: 0 0 14px; font: 500 11.5px/1.3 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--rose-2); }
 .tg-chip {
@@ -97,8 +90,26 @@ html:has(.tg) .rcaas .snav:not([data-menu]) { background: #fff; }
 .tg-chip-mono { font: 500 10.5px/1 var(--mono); letter-spacing: 0.13em; text-transform: uppercase; }
 .tg-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--rose); animation: tg-pulse 2s ease-out infinite; }
 
+/* ---- header ---------------------------------------------------------- */
+.tg-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px max(24px, calc((100% - 1240px) / 2));
+  background: rgba(10, 10, 11, 0.62);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid var(--line);
+}
 .tg-brand { display: inline-flex; align-items: center; gap: 10px; font: 700 17px/1 var(--sans); letter-spacing: -0.02em; }
 .tg-brand-sub { padding-left: 11px; border-left: 1px solid var(--line-2); font: 500 11px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+.tg-nav { display: flex; align-items: center; gap: 24px; font-size: 14px; color: var(--dim); }
+.tg-nav-link { transition: color 0.2s; }
+.tg-nav-link:hover { color: var(--ink); }
 
 /* ---- hero ------------------------------------------------------------ */
 .tg-hero { position: relative; isolation: isolate; overflow: hidden; border-bottom: 1px solid var(--line); }
@@ -389,7 +400,7 @@ a.tg-card:hover .tg-go svg { translate: 3px 0; }
 @keyframes tg-pulse { 0% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.6); } 70% { box-shadow: 0 0 0 9px rgba(225, 29, 72, 0); } 100% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0); } }
 
 @media (prefers-reduced-motion: reduce) {
-  html:has(.tg) { scroll-behavior: auto; }
+  .tg { scroll-behavior: auto; }
   .tg *,
   .tg *::before,
   .tg *::after { animation: none !important; transition: none !important; }

@@ -1,23 +1,33 @@
 /**
- * Lead storage (CLAUDE.md §6.4). One document per lead (docStore.js 'leads':
- * data/leads/<id>.json, or app.leads). Leads are never edited after intake,
- * only listed, so this is intentionally simpler than store.js (no update path).
+ * Lead storage (CLAUDE.md §6.4). One JSON file per lead under
+ * data/leads/<id>.json — same file-backed pattern as scenes (store.js) until
+ * Postgres exists. Leads are never edited after intake, only listed, so this
+ * is intentionally simpler than store.js (no update path).
  */
+import { promises as fs } from 'fs';
+import path from 'path';
 import { randomUUID } from 'crypto';
-import * as docs from './docStore.js';
+import { DATA_DIR, writeFileWhole } from './dataDir.js';
+
+const LEADS_DIR = path.join(DATA_DIR, 'leads');
+
+async function ensureDir() {
+  await fs.mkdir(LEADS_DIR, { recursive: true });
+}
 
 export async function saveLead(lead) {
+  await ensureDir();
   const id = randomUUID();
   const record = { id, createdAt: new Date().toISOString(), ...lead };
-  await docs.create('leads', id, record);
+  await writeFileWhole(path.join(LEADS_DIR, `${id}.json`), JSON.stringify(record, null, 2));
   return record;
 }
 
 /** Leads are never edited, but what happened to their email is recorded. */
 export async function setLeadDelivery(id, delivery) {
-  const lead = await docs.get('leads', id);
-  if (!lead) throw Object.assign(new Error(`No lead ${id}.`), { code: 'ENOENT' });
-  await docs.put('leads', id, { ...lead, delivery });
+  const file = path.join(LEADS_DIR, `${id}.json`);
+  const lead = JSON.parse(await fs.readFile(file, 'utf8'));
+  await writeFileWhole(file, JSON.stringify({ ...lead, delivery }, null, 2));
 }
 
 /** One CSV row, Excel-safe: quoted, and a cell a stranger started with
@@ -40,6 +50,12 @@ export function leadsCsv(leads) {
 }
 
 export async function listLeads() {
-  const leads = (await docs.list('leads')).map(({ doc }) => doc);
+  await ensureDir();
+  const files = await fs.readdir(LEADS_DIR);
+  const leads = await Promise.all(
+    files
+      .filter((f) => f.endsWith('.json'))
+      .map(async (f) => JSON.parse(await fs.readFile(path.join(LEADS_DIR, f), 'utf8')))
+  );
   return leads.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }

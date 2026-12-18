@@ -29,7 +29,7 @@ import * as storage from '../src/storage.js';
 import {
   createProperty, getProperty, getScene, saveScene, publishScene, setPropertyTheme, setPropertyInfo, setLeadEmails, setPropertyFeatures
 } from '../src/store.js';
-import { cleanSite, writeSite } from '../src/routes/sites.js';
+import { cleanSite } from '../src/routes/sites.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILES = path.join(HERE, 'sample-site');
@@ -190,8 +190,9 @@ const draft = cleanSite({
   }
 }, PID);
 
+await fs.mkdir(path.join(DATA_DIR, 'sites'), { recursive: true });
 const publishedAt = new Date().toISOString();
-await writeSite(PID, { draft, published: draft, publishedAt });
+await fs.writeFile(path.join(DATA_DIR, 'sites', `${PID}.json`), JSON.stringify({ draft, published: draft, publishedAt }, null, 2));
 
 console.log(`[seed] ${PID}: project, space ${SPACE} (version ${pub.version}) and website published, in ${DATA_DIR}${owner ? '' : ' (no owner: claim it in the studio)'}.`);
 console.log(`[seed] Website: /s/${PID}   Tour: /tour?space=${SPACE}   Studio: /studio/${PID}`);

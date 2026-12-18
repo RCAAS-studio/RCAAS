@@ -6,7 +6,6 @@ import type { ProjectedHotspot } from '../../@types/hotspot.types';
  * the DOM <HotspotMarkers> reads on its own rAF. Plain mutable object — no React
  * state at 60fps.
  */
-export const projected: { sceneId: string | null; list: ProjectedHotspot[] } = {
-  sceneId: null,
+export const projected: { list: ProjectedHotspot[] } = {
   list: []
 };

@@ -93,7 +93,7 @@ export default function TourClient() {
   }, []);
 
 
-  if (gate.kind === 'ready') return <App previewOnly={new URLSearchParams(location.search).get('preview') === 'site'} />;
+  if (gate.kind === 'ready') return <App />;
   if (gate.kind === 'checking') return <div className="tour-msg"><p>Opening the tour…</p></div>;
 
   const copy = {

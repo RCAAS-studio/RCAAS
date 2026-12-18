@@ -20,10 +20,7 @@ export function isTypingTarget(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   if (!el || typeof el.tagName !== 'string') return false;
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'
-    || el.tagName === 'SELECT' || el.isContentEditable
-    // a group of controls that owns its keys (the studio's track timeline, 2026-12-18): Space, Enter
-    // and the arrows work its buttons there, and don't walk, jump or end its preview
-    || !!el.closest?.('[data-own-keys]');
+    || el.tagName === 'SELECT' || el.isContentEditable;
 }
 
 /**

@@ -101,9 +101,8 @@ const nextConfig: NextConfig = {
       `connect-src 'self' blob: data: ${api}${dev ? ' ws: wss:' : ''}`,
       `media-src 'self' blob: data: ${api}`,
       "worker-src 'self' blob:",
-      // the tours host too: the marketing demo cards and the Chilancho showcase frame live tours
-      // (SplatEmbed, StorytellingShowcase; the XGRIDS viewer is no longer framed, 2026-12-18)
-      `frame-src 'self' https://www.google.com${process.env.NEXT_PUBLIC_TOURS_URL ? ` ${new URL(process.env.NEXT_PUBLIC_TOURS_URL).origin}` : ''}`,
+      // the tours host too: the marketing demo cards frame live tours (SplatEmbed)
+      `frame-src 'self' https://www.google.com https://lcc-viewer.xgrids.com${process.env.NEXT_PUBLIC_TOURS_URL ? ` ${new URL(process.env.NEXT_PUBLIC_TOURS_URL).origin}` : ''}`,
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self' mailto:"

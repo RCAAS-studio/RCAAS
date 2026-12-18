@@ -48,14 +48,10 @@ export function cardBox(x: number, y: number, w: number, h: number): CardBox {
   };
 }
 
-/** Keep the nearest reachable marker in each group of overlapping tap targets. */
-export function separateMarkers<T extends { id: string; x: number; y: number; dist: number }>(list: T[], active: string | null): T[] {
-  const ordered = [...list].sort((a, b) => Number(b.id === active) - Number(a.id === active) || a.dist - b.dist);
-  const visible: T[] = [];
-  for (const marker of ordered) {
-    if (visible.every(({ x, y }) => Math.hypot(x - marker.x, y - marker.y) >= 44)) visible.push(marker);
-  }
-  return visible.reverse();
+/** The ids that get a card: the `n` nearest, so a busy room stays readable.
+ *  The rest show just their ring until hovered. */
+export function nearestIds<T extends { id: string; dist: number }>(list: T[], n: number): Set<string> {
+  return new Set([...list].sort((a, b) => a.dist - b.dist).slice(0, n).map((m) => m.id));
 }
 
 /** How close, in world metres, a "near" hotspot must be before its card

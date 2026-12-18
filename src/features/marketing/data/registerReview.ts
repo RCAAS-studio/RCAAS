@@ -38,7 +38,7 @@ export const REGISTER_REVIEW: Partial<Record<string, Review>> = {
   P06: { status: 'Needs verification', simulatedValue: 'No verified typical mobile payload is recorded.', nextAction: 'Measure first-load bytes and timing on representative scans and a real phone.' },
   H01: { status: 'To Be Confirmed', nextAction: 'Agree heritage permissions, archive formats and handover responsibilities.' },
   H02: { status: 'To Be Confirmed', simulatedValue: 'Hosted access and survey/heritage handover are described separately.', nextAction: 'Approve ownership, retention and handover terms in the client contract.' },
-  W01: { status: 'Needs verification', simulatedValue: 'Chilancho links to its RCAAS tour; methods/results still need input and its 2025 date predates the 2026 founding.', nextAction: 'Resolve the date attribution and supply measured case-study evidence.' },
+  W01: { status: 'Needs verification', simulatedValue: 'Chilancho has an XGRIDS link; methods/results still need input and its 2025 date predates the 2026 founding.', nextAction: 'Resolve the date attribution and supply measured case-study evidence.' },
   W02: { status: 'To Be Input', nextAction: 'Complete Nepathya case facts, media, permissions and working 3D link.' },
   W03: { status: 'To Be Input', nextAction: 'Complete Madan Ashrit case facts, media, permissions and working 3D link.' },
   W04: { status: 'To Be Input', nextAction: 'Approve the Basera case facts and final demo; a project record is not proof of a public case study.' },

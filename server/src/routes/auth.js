@@ -176,7 +176,6 @@ authRouter.post('/forgot', async (req, res, next) => {
 
 // Who is signed in, with their current role (read from the account, not the cookie).
 authRouter.get('/session', async (req, res, next) => {
-  res.set('Cache-Control', 'private, no-store');
   try {
   let s = readSession(req);
   // removed, or signed in before a password reset: signed out

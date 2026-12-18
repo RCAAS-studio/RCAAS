@@ -2,12 +2,12 @@
  * Step-by-step undo and redo in the scene editor (2026-09-28), next to the
  * version history's save points. After each change settles (0.4 s: a whole
  * gizmo drag is one step), a snapshot of what the studio edits in the open
- * space — hotspots, collision boxes, camera tracks, the space's picture, the model's placement, the start view,
+ * space — hotspots, collision boxes, camera tracks, the model's placement, the start view,
  * Book now — goes on its undo stack. Undo puts the one before back into the
  * stores; it saves like any other edit (autosave, or "Save space").
  * Per space, up to 100 steps, for as long as the tab is open.
  */
-import { bookingFor, collidersFor, docLoaded, hotspotsFor, sceneDocFor, setBookingOutright, setColliders, setHotspots, subscribeDoc, subscribeDraftReset, setLook, DEFAULT_LOOK, setUnitScale, setPicture } from '../scene/sceneDoc';
+import { bookingFor, collidersFor, docLoaded, hotspotsFor, sceneDocFor, setBookingOutright, setColliders, setHotspots, subscribeDoc, subscribeDraftReset, setLook, DEFAULT_LOOK, setUnitScale } from '../scene/sceneDoc';
 import { loadTracks, subscribeViewpoints } from '../scene/viewpoints';
 import { loadTransform, subscribeTransform, transformFor } from '../scene/transform';
 import { setSessionSpawn, spawnFor, subscribeSpawn, renameScene, setNight, setPlace } from '../scene/scenes';
@@ -15,7 +15,7 @@ import type { Hotspot } from '../../@types/hotspot.types';
 import type { Booking, Collider, Track, SceneLook } from '../../@types/scene.types';
 
 interface Snap { hotspots: Hotspot[]; colliders: Collider[]; tracks: Track[]; transform: ReturnType<typeof transformFor>; spawn: ReturnType<typeof spawnFor>; booking: Booking | null;
-  title: string; night: string | null; building: string; floor: string; look: SceneLook | null; unitScale: number; thumb?: string | null }
+  title: string; night: string | null; building: string; floor: string; look: SceneLook | null; unitScale: number }
 
 const MAX = 100;
 const past: Record<string, string[]> = {};
@@ -30,7 +30,7 @@ const snapOf = (sceneId: string) => {
   return JSON.stringify({
     hotspots: hotspotsFor(sceneId), colliders: collidersFor(sceneId), tracks: doc.tracks, transform: transformFor(sceneId),
     spawn: spawnFor(sceneId), booking: bookingFor(sceneId), title: doc.title, night: doc.night ?? null,
-    building: doc.building ?? '', floor: doc.floor ?? '', look: doc.look ?? null, unitScale: doc.unitScale, thumb: doc.thumb ?? null
+    building: doc.building ?? '', floor: doc.floor ?? '', look: doc.look ?? null, unitScale: doc.unitScale
   } satisfies Snap);
 };
 
@@ -81,7 +81,6 @@ function apply(sceneId: string, json: string) {
   setPlace(sceneId, { building: s.building, floor: s.floor });
   setLook(sceneId, s.look ?? DEFAULT_LOOK);
   setUnitScale(sceneId, s.unitScale);
-  setPicture(sceneId, s.thumb ?? null);
 }
 
 export const canUndo = (sceneId: string) => (past[sceneId]?.length ?? 0) > 1;

@@ -9,7 +9,7 @@
     "dev:web": "next dev --webpack",
     "prebuild": "npm run css:rcaas",
     "build": "next build --webpack",
-    "postbuild": "node scripts/check-placeholders.mjs && node scripts/check-build.mjs",
+    "postbuild": "node scripts/check-placeholders.mjs",
     "check:placeholders": "node scripts/check-placeholders.mjs",
     "start": "next start",
     "lint": "eslint .",
@@ -39,7 +39,7 @@
   },
   "overrides": {
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.8"
+      "minimatch": "11.0.1"
     }
   },
   "devDependencies": {

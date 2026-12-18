@@ -1,10 +1,8 @@
 /** Spaces (scene documents): the studio’s list, load and save, publishing with numbered snapshots, version history, and the public reads of published spaces and their pictures. */
 import express, { Router } from 'express';
-import { createHash } from 'node:crypto';
-import { Readable } from 'node:stream';
 import {
   listScenes, getScene, saveScene, publishChecks, readiness, publishScene, unpublishScene,
-  getPublishedScene, revertToPublished, listPublished, getProperty, setSceneProperty, listVersions, restoreVersion, deleteScene, addressOf, renameSceneTitle, ensureStoragePrefix
+  getPublishedScene, revertToPublished, listPublished, getProperty, setSceneProperty, listVersions, restoreVersion, deleteScene, addressOf, renameSceneTitle
 } from '../store.js';
 import { requireEditorSession } from '../middleware/auth.js';
 import { sceneGuard, optionalSession, visibleScenes, mayWorkOnScene } from '../access.js';
@@ -13,28 +11,22 @@ import { checkDraftRevision, draftRevision, sceneDraft } from '../draftRevision.
 import { record, recordScene } from '../activity.js';
 import * as storage from '../storage.js';
 import { assertAssetReferences } from '../assetAccess.js';
-import { assetRecord, createAssetRecord, completeAssetRecord } from '../assetCatalog.js';
-import { imageKind, imageSize } from './assets.js';
-import { rateLimiter } from '../rateLimit.js';
 
 export const scenesRouter = Router();
 export const galleryRouter = Router();
 
-const wrap = (fn) => (req, res, next) => {
-  if (['GET', 'HEAD'].includes(req.method)) return Promise.resolve().then(() => fn(req, res)).catch(next);
-  return withWriteLock('documents', async () => {
-    if (req.session && req.params.id) {
-      const into = req.body && 'propertyId' in req.body ? req.body.propertyId : undefined;
-      if (!(await mayWorkOnScene(req.access ?? req.session, req.params.id, into))) return res.status(403).json({ error: 'You do not have access to this space.' });
-      const existing = await getScene(req.params.id);
-      if (existing && req.get('If-None-Match') === '*') return res.status(409).json({ error: 'This space already exists. Choose a different name.' });
-      checkDraftRevision(req.get('X-Expected-Revision'), existing ? sceneDraft(existing) : null);
-      if (req.method === 'PUT') await assertAssetReferences(req.access ?? req.session, req.body);
-      else if (req.path.endsWith('/publish') && existing) await assertAssetReferences(req.access ?? req.session, existing);
-    }
-    return fn(req, res);
-  }).catch(next);
-};
+const wrap = (fn) => (req, res, next) => withWriteLock('documents', async () => {
+  if (req.session && req.params.id && !['GET', 'HEAD'].includes(req.method)) {
+    const into = req.body && 'propertyId' in req.body ? req.body.propertyId : undefined;
+    if (!(await mayWorkOnScene(req.access ?? req.session, req.params.id, into))) return res.status(403).json({ error: 'You do not have access to this space.' });
+    const existing = await getScene(req.params.id);
+    if (existing && req.get('If-None-Match') === '*') return res.status(409).json({ error: 'This space already exists. Choose a different name.' });
+    checkDraftRevision(req.get('X-Expected-Revision'), existing ? sceneDraft(existing) : null);
+    if (req.method === 'PUT') await assertAssetReferences(req.access ?? req.session, req.body);
+    else if (req.path.endsWith('/publish') && existing) await assertAssetReferences(req.access ?? req.session, existing);
+  }
+  return fn(req, res);
+}).catch(next);
 const notFound = (res, id) => res.status(404).json({ error: `Scene "${id}" not found.` });
 
 // Public: every published space, for the gallery page.
@@ -99,7 +91,8 @@ galleryRouter.get('/projects', wrap(async (req, res) => {
       line: p.info?.tagline || spaces.find((sp) => sp.tagline)?.tagline || null,
       kind: p.kind ?? null,
       status: p.status ?? 'in-progress',
-      ...projectCover(p, spaces),
+      // a picture of a space visitors can open, never of one still coming
+      cover: spaces.find((sp) => sp.thumb && !sp.pending)?.thumb ?? null,
       formats,
       updatedAt: spaces.reduce((a, sp) => (sp.publishedAt > a ? sp.publishedAt : a), ''),
       spaces: spaces.map(({ id: sid, title, thumb, format, pending }) => ({ id: sid, title, thumb, format, pending }))
@@ -108,38 +101,18 @@ galleryRouter.get('/projects', wrap(async (req, res) => {
   res.json(out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)));
 }));
 
-/** A listed project's cover and where to centre it (2026-12-18): its uploaded cover, once a space
- *  visitors can open exists (the same rule makes the picture public, assetAccess.js); else the
- *  space it names, if open; else, as before, the first open space with a picture. Never a
- *  picture of a space still coming. */
-function projectCover(p, spaces) {
-  const open = spaces.filter((sp) => !sp.pending);
-  const pos = p.cover ? `${Math.round((p.cover.x ?? 0.5) * 100)}% ${Math.round((p.cover.y ?? 0.5) * 100)}%` : null;
-  if (p.cover?.image && open.length) return { cover: p.cover.image, coverPos: pos };
-  const named = p.cover?.space && open.find((sp) => sp.id === p.cover.space && sp.thumb);
-  if (named) return { cover: named.thumb, coverPos: pos };
-  return { cover: open.find((sp) => sp.thumb)?.thumb ?? null, coverPos: null };
-}
-
 // Public: a published space's picture (its first view's thumbnail, kept as a
 // data URL in the doc) as a real image, for the gallery and link previews.
 galleryRouter.get('/:id/thumb.jpg', wrap(async (req, res) => {
   const snap = await getPublishedScene(req.params.id);
-  sendDataImage(res, spacePicture(snap));
+  sendDataImage(res, snap?.tracks?.find((t) => t.thumb)?.thumb);
 }));
-
-/** A space's picture (2026-12-18): the one chosen for it (`thumb`), else its first camera
- *  track's, else none. Docs from before have no `thumb`. */
-export const spacePicture = (doc) => (typeof doc?.thumb === 'string' && doc.thumb) || doc?.tracks?.find((t) => t.thumb)?.thumb || null;
 
 /** A view thumbnail, which the doc keeps as a data URL, sent as the image it is. */
 function sendDataImage(res, dataUrl) {
-  if (/^\/api\/assets\/ast_preview_[a-f0-9]{40}\/preview\.(?:jpg|png|webp)$/.test(dataUrl ?? '')) {
-    return res.set('Cache-Control', 'public, no-cache').redirect(dataUrl);
-  }
   const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(dataUrl ?? '');
   if (!m) return res.status(404).end();
-  res.type(m[1]).set('Cache-Control', 'public, no-cache').send(Buffer.from(m[2], 'base64'));
+  res.type(m[1]).set('Cache-Control', 'public, max-age=86400').send(Buffer.from(m[2], 'base64'));
 }
 
 // Public: what visitors see. Never the draft (§7.5, constraint 6). Its view
@@ -323,50 +296,6 @@ scenesRouter.get('/:id', requireEditorSession, sceneGuard, async (req, res, next
  *  so it gets more room than the 2 MB every other body gets (index.js). Read only once signed in.
  *  Under IIS's default 30,000,000-byte request filter and Cloudflare's 100 MB. */
 export const SCENE_JSON_MAX = '16mb';
-const previewRate = rateLimiter(600);
-const previewBody = express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '512kb' });
-scenesRouter.post('/:id/track-preview', requireEditorSession, (req, res, next) => previewBody(req, res, (error) => {
-  if (error?.type === 'entity.too.large') return res.status(413).json({ error: 'A preview can be up to 512 KB.' });
-  next(error);
-}), sceneGuard,
-  async (req, res, next) => {
-    try {
-      if (previewRate(req.access.sub ?? req.ip)) return res.status(429).json({ error: 'Too many preview uploads. Try again in a few minutes.' });
-      const scene = await getScene(req.params.id);
-      if (!scene) return notFound(res, req.params.id);
-      const stored = await storeImageAsset(req.body, { owner: req.access.sub, propertyId: scene.propertyId ?? null, kind: 'preview' });
-      if (!stored) return res.status(400).json({ error: 'Choose a JPEG, PNG or WebP preview up to 4096 pixels per side.' });
-      res.json({ thumb: stored });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-/** Track previews, space pictures and project covers (2026-12-18): one JPEG, PNG or WebP
- *  (by its bytes) up to 4096 px a side, stored once per uploader, project and content as
- *  `ast_<kind>_<hash>/<kind>.<ext>` under the project's storage folder (local disk or R2).
- *  Never served publicly until a published space or a live project cover points at it
- *  (assetAccess.js). Resolves the asset path, or null for a body that isn't such an image. */
-export async function storeImageAsset(body, { owner, propertyId, kind, minWidth = 1 }) {
-  const type = Buffer.isBuffer(body) && imageKind(body);
-  const size = type && imageSize(body, type);
-  if (!size || size.some((n) => n < 1 || n > 4096) || size[0] < minWidth) return null;
-  const prefix = propertyId ? await ensureStoragePrefix(propertyId) : null;
-  const sha256 = createHash('sha256').update(body).digest('hex');
-  const id = `ast_${kind}_` + createHash('sha256')
-    .update(JSON.stringify([owner, propertyId, sha256])).digest('hex').slice(0, 40);
-  const file = `${kind}.${type}`;
-  await withWriteLock(`upload:${id}`, async () => {
-    const record = await assetRecord(id);
-    if (record?.status === 'ready') return;
-    if (!record) await createAssetRecord(id, owner, prefix);
-    await storage.put(id, file, Readable.from(body));
-    await completeAssetRecord(id, { [file]: { bytes: body.length, sha256 } });
-  });
-  return `/api/assets/${id}/${file}`;
-}
-/** A stored track preview or space picture's path, as storeImageAsset gives it. */
-export const PREVIEW_PATH = /^\/api\/assets\/ast_preview_[a-f0-9]{40}\/preview\.(?:jpg|png|webp)$/;
 const sceneJson = express.json({ limit: SCENE_JSON_MAX });
 const sceneBody = (req, res, next) => sceneJson(req, res, (err) => {
   if (err?.type === 'entity.too.large') {
@@ -380,11 +309,6 @@ const sceneBody = (req, res, next) => sceneJson(req, res, (err) => {
 scenesRouter.put('/:id', requireEditorSession, sceneBody, sceneGuard, wrap(async (req, res) => {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({ error: 'Request body must be a scene JSON document.' });
-    }
-    // The space's picture is a stored image, never an inline one (2026-12-18): the studio
-    // uploads it first (POST …/track-preview), as it does camera track pictures.
-    if (req.body.thumb != null && !(typeof req.body.thumb === 'string' && PREVIEW_PATH.test(req.body.thumb))) {
-      return res.status(400).json({ error: 'The space picture must be uploaded from the studio. Choose it again, then save.' });
     }
     const existed = !!(await getScene(req.params.id));
     const saved = await saveScene(req.params.id, req.body, { creator: req.access?.sub ?? null });

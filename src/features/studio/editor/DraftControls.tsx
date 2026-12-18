@@ -155,12 +155,11 @@ export function SaveToServerButton({ sceneId }: { sceneId: string }) {
   return (
     <div className="ed2-save">
       <span
-        className={`ed2-save-state ${status === 'error' ? 'is-failed' : dirty ? 'is-dirty' : 'is-clean'}`}
+        className={`ed2-save-state ${dirty ? 'is-dirty' : 'is-clean'}`}
         title="Saves itself a few seconds after you stop changing things (the draft only: Publish puts it live). Save space saves at once."
-        aria-live="polite"
       >
         <span className="ed2-save-dot" aria-hidden />
-        <span className="ed2-save-txt">{status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved' : dirty ? 'Unsaved changes' : 'All changes saved'}</span>
+        {status === 'saving' ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}
       </span>
       <button className="ed2-savebtn" onClick={() => save()} disabled={status === 'saving' || !dirty}>
         {status === 'saving' ? 'Saving…' : 'Save space'}

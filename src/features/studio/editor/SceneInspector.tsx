@@ -11,7 +11,6 @@ import { Section, Slider, Segmented, Toggle } from "./controls";
 import { FloorPlanSection } from './FloorPlanInspector';
 import { PlacementSection } from './PlacementSection';
 import { QualitySection } from './QualitySection';
-import { PictureSection } from './PictureSection';
 import type { Pose } from './types';
 
 /** The space's colour (sceneDoc lookFor): for a dull or yellow capture. Saved and published with it. */
@@ -32,8 +31,6 @@ function ColourSection({ sceneId }: { sceneId: string }) {
 export function WorldInspector({ state, pose, onBump, onPlanTool }: { state: ViewerState; pose: Pose | null; onBump: () => void; onPlanTool: (t: PlanTool) => void }) {
   const u = walkerCfg.unitScale || 1;
   const fmt = (n?: number) => (n ?? 0).toFixed(2);
-  // a 360 photo or video: the camera stays at the sphere's centre, so walking and its feel don't apply
-  const pano = isPanoFormat(SCENE_BY_ID[state.activeId]?.format);
 
   return (
     <>
@@ -47,16 +44,14 @@ export function WorldInspector({ state, pose, onBump, onPlanTool }: { state: Vie
         </div>
       </Section>
 
-      <PictureSection sceneId={state.activeId} editor={state.editor} />
       <BookingSection sceneId={state.activeId} />
       <NightSection sceneId={state.activeId} onBump={onBump} />
       <PlaceSection sceneId={state.activeId} onBump={onBump} />
       {/* a 360 photo or video has no scan to draw a plan from */}
-      {!pano && <FloorPlanSection sceneId={state.activeId} onPlanTool={onPlanTool} />}
+      {!isPanoFormat(SCENE_BY_ID[state.activeId]?.format) && <FloorPlanSection sceneId={state.activeId} onPlanTool={onPlanTool} />}
       <QualitySection sceneId={state.activeId} />
       <ColourSection sceneId={state.activeId} />
 
-      {!pano && <>
       <Section title="Movement mode">
         <Segmented
           value={walkerCfg.mode}
@@ -87,7 +82,6 @@ export function WorldInspector({ state, pose, onBump, onPlanTool }: { state: Vie
         </div>
         <p className="ed2-muted ed2-fine">unit scale ≈ {u.toFixed(3)}</p>
       </Section>
-      </>}
 
       {/* Rarely needed once a space is set up: kept out of the way, one click to open. */}
       <details className="ed2-adv">

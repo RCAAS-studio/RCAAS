@@ -2,7 +2,7 @@
 
 Prepared 13 November 2026. Both options use the existing `pg` adapter and `app.users` schema. Choose one production database before cutover. No production database or local account was changed by this preparation.
 
-Accounts, scrypt password hashes, roles, password-change times and hashed one-time reset tokens use PostgreSQL when `DATABASE_URL` is set. Sessions remain signed, host-only HttpOnly cookies; there is no database session/device registry. Projects, membership, scenes, websites, bookings and reports stay in the file stores unless they are moved with [DOCUMENTS.md](DOCUMENTS.md) (`DOCUMENT_STORE=postgres`, after an import). Run **one API process**.
+Accounts, scrypt password hashes, roles, password-change times and hashed one-time reset tokens use PostgreSQL when `DATABASE_URL` is set. Sessions remain signed, host-only HttpOnly cookies; there is no database session/device registry. Projects, membership, scenes, websites, bookings and reports still require the persistent file stores. Run **one API process**.
 
 ## Option A: PostgreSQL on the Windows VPS
 

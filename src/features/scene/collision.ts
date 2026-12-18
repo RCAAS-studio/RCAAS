@@ -165,19 +165,6 @@ interface Box { position: number[]; size: number[]; yaw: number }
 const DEG = Math.PI / 180;
 
 /**
- * A push off walkable ground (slope up to ~45°) made straight up, enough to clear
- * the same plane: a scan's floor is never quite flat, and gravity sinks the walker
- * into it every frame, so the push's sideways part made a still visitor slide
- * 5–12 cm a second (measured on the Basera lobby, 2026-12-18). Walls and steeper
- * surfaces keep their full push.
- */
-export function groundPush(d: XYZ): XYZ {
-  const len2 = d.x * d.x + d.y * d.y + d.z * d.z;
-  if (d.y <= 0 || d.y * d.y < 0.5 * len2) return d;
-  return { x: 0, y: len2 / d.y, z: 0 };
-}
-
-/**
  * The push that moves a capsule clear of one box, or null when they don't
  * touch: the same contract as the SDK's `intersectsCapsule` delta. Works in
  * the box's own frame (it turns about Y only), then turns the push back.

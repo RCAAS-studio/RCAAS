@@ -8,7 +8,6 @@ import type { ProjectTheme } from '../../../@types/config.types';
 import { inkOn } from '../../../lib/brandColor';
 import { fontFamily } from '../../../lib/brandFonts';
 import { SITE_URL, brandIcons, shareMeta } from '../../../lib/shareMeta';
-import { PublicNav } from '../../../features/marketing/components/PublicNav';
 import '../../../features/tour/viewer.css';
 import './hub.css';
 
@@ -22,19 +21,7 @@ import './hub.css';
  * other spaces as a strip on it, numbered space cards, and how to walk the tour.
  */
 
-type Cover = { image?: string; space?: string; x: number; y: number } | null;
-type Hub = { id: string; address: string; title: string; theme: ProjectTheme; whatsapp: string | null; enquiries: boolean; cover: Cover; spaces: GalleryItem[] };
-
-/** The project's cover (2026-12-18): its own picture, or the chosen live space's, else the first
- *  live space's picture; with its focal point (CSS object-position) when chosen. */
-function coverOf(hub: Hub): { src: string | null; pos?: string } {
-  const open = hub.spaces.filter((s) => !s.pending);
-  const c = hub.cover, pos = c ? `${Math.round(c.x * 100)}% ${Math.round(c.y * 100)}%` : undefined;
-  if (c?.image && open.length) return { src: apiUrl(c.image), pos };
-  const chosen = c?.space ? open.find((s) => s.id === c.space && s.thumb) : undefined;
-  if (chosen) return { src: apiUrl(chosen.thumb), pos };
-  return { src: apiUrl(open.find((s) => s.thumb)?.thumb) };
-}
+type Hub = { id: string; address: string; title: string; theme: ProjectTheme; whatsapp: string | null; enquiries: boolean; spaces: GalleryItem[] };
 
 async function load(id: string): Promise<Hub | null> {
   const opts = { cache: 'no-store' } as const;
@@ -42,9 +29,9 @@ async function load(id: string): Promise<Hub | null> {
     const t = await fetch(`${SERVER_API_URL}/api/properties/${encodeURIComponent(id)}/theme`, opts);
     if (!t.ok) return null;
     // `id` may be a tour address (current or former): the API answers with the project's id and current address
-    const { id: pid, address, title, theme, whatsapp, features, cover } = await t.json();
+    const { id: pid, address, title, theme, whatsapp, features } = await t.json();
     const g = await fetch(`${SERVER_API_URL}/api/gallery?property=${encodeURIComponent(pid)}`, opts);
-    return { id: pid, address: address || pid, title, theme: theme ?? {}, whatsapp: whatsapp ?? null, enquiries: features?.enquiries !== false, cover: cover ?? null, spaces: g.ok ? withoutNightVersions(await g.json()) : [] };
+    return { id: pid, address: address || pid, title, theme: theme ?? {}, whatsapp: whatsapp ?? null, enquiries: features?.enquiries !== false, spaces: g.ok ? withoutNightVersions(await g.json()) : [] };
   } catch {
     return null;
   }
@@ -59,7 +46,7 @@ export async function generateMetadata({ params }: { params: Promise<{ property:
     ...shareMeta(
     `${name} — virtual tour`,
     `Walk ${name} in 3D: ${hub.spaces.map((s) => s.title).join(', ')}. Send an enquiry from inside the room.`,
-    coverOf(hub).src ?? (hub.theme.logo ? `${API_BASE_URL}/api/assets/${hub.theme.logo}` : null)
+    apiUrl(hub.spaces.find((s) => s.thumb)?.thumb) ?? (hub.theme.logo ? `${API_BASE_URL}/api/assets/${hub.theme.logo}` : null)
     ),
     alternates: { canonical: projectToursHref(hub.address) },
     ...brandIcons(hub.theme.favicon, API_BASE_URL)
@@ -87,13 +74,9 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
   const metaOf = (s: GalleryItem) => [kindOf(s), s.trackCount ? `${s.trackCount} ${s.trackCount === 1 ? 'view' : 'views'}` : null].filter(Boolean).join(' · ');
   // the hero's strip: the other open spaces, a way straight into each
   const strip = open.slice(1, 4);
-  const cover = coverOf(hub);
   const many = hub.spaces.length > 1;
 
   return (
-    <>
-    {/* rcaas.tech's own nav (2026-12-18), outside .hub, whose rules are the page's */}
-    <PublicNav />
     <div className="hub" style={{ '--gold': accent, '--gold-ink': inkOn(accent), '--serif': fontFamily(hub.theme.font) } as React.CSSProperties}>
       <header className="hub-top">
         <span className="hub-brand">
@@ -109,7 +92,7 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
 
       <section className="hub-hero">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <div className="hub-hero-media" aria-hidden>{cover.src && <img src={cover.src} alt="" fetchPriority="high" style={{ objectPosition: cover.pos }} />}</div>
+        <div className="hub-hero-media" aria-hidden>{first?.thumb && <img src={apiUrl(first.thumb)!} alt="" fetchPriority="high" />}</div>
         <span className="hub-vf" aria-hidden />
         <div className="hub-hero-text">
           <p className="hub-kicker hub-in" style={{ '--d': '0ms' } as React.CSSProperties}>
@@ -241,7 +224,6 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
       {/* the enquiry form, working with no 3D on the page at all */}
       <EnquiryPanel sceneId="hub" sceneName={`${name} (project page)`} propertyId={hub.id} label={`Ask ${name}`} whatsapp={hub.whatsapp} enquiries={hub.enquiries} />
     </div>
-    </>
   );
 }
 

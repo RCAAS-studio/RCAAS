@@ -24,7 +24,7 @@ import '../tour/viewer.css';
 import {
   liveViewpoints, subscribeViewpoints, exportViewpoints, poseWaypoint,
   newSessionViewpoint, updateSessionViewpoint, removeSessionViewpoint,
-  appendWaypoint, removeWaypointFrom, setWaypointAt, insertWaypointAfter
+  appendWaypoint, removeWaypointFrom, setWaypointAt
 } from './viewpoints';
 import {
   hotspotsFor, addHotspot, updateHotspot, removeHotspot,
@@ -68,7 +68,7 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
   // between two views, where no flight is running for the director to abort.
   const tourRef = useRef<ReturnType<typeof createTour> | null>(null);
 
-  const { play, stop, preview, seek } = useCameraDirector({
+  const { play, stop } = useCameraDirector({
     onArrive: () => walkerRef.current?.adoptCameraOrientation(),
     onInput: () => tourRef.current?.cancel()
   });
@@ -299,9 +299,9 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
     const yaw = () => walkerRef.current?.yaw?.() ?? 0;
     // a view's picture, with the space's colour on it as visitors see it. At most 640 px wide
     // (2026-12-03): the whole canvas made ~300 KB pictures that ride in every save of the space.
-    const snapshot = (maxWidth = 640) => {
+    const snapshot = () => {
       try {
-        const src = gl.domElement, k = Math.min(1, maxWidth / src.width);
+        const src = gl.domElement, k = Math.min(1, 640 / src.width);
         const c = document.createElement('canvas');
         c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
         const g = c.getContext('2d')!;
@@ -337,14 +337,6 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
         updateSessionViewpoint(mgr.activeId, id, { path: [poseWaypoint(camera)], thumb: snapshot() }),
       appendWpTo: (id) => appendWaypoint(mgr.activeId, id, camera),
       removeWpFrom: (id, i) => removeWaypointFrom(mgr.activeId, id, i),
-      insertWpAfter: (id, i) => insertWaypointAfter(mgr.activeId, id, i, camera),
-      previewTrack: (vp, from, onTick, onDone) => {
-        tourRef.current?.cancel();
-        setFlying(true); // the walker steps aside, as for a flight
-        preview(vp, { from, onTick, onDone: (arrived) => { setFlying(false); onDone(arrived); } });
-      },
-      pauseTrack: () => { stop(); setFlying(false); },
-      seekTrack: (vp, u) => { tourRef.current?.cancel(); seek(vp, u); setFlying(false); },
       setWpTo: (id, i) => {
         setWaypointAt(mgr.activeId, id, i, camera);
         // the last waypoint is where the view arrives: its thumbnail follows it
@@ -443,7 +435,7 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
         playViewport({ id: `go-${id}`, label: h.label, seconds: 2, path: [{ pos: [stand.x, stand.y, stand.z], look: [at.x, at.y, at.z] }] });
       }
     };
-  }, [camera, gl, scene, mgr.activeId, mgr.renderer, playViewport, playSequence, stop, preview, seek]);
+  }, [camera, gl, scene, mgr.activeId, mgr.renderer, playViewport, playSequence, stop]);
 
   useEffect(() => {
     onState({
@@ -452,7 +444,6 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
       tagline: mgr.tagline,
       loading: mgr.loading,
       progress: mgr.progress,
-      decoding: mgr.decoding,
       ready: mgr.ready,
       failed: mgr.failed,
       failReason: mgr.failReason,
@@ -485,14 +476,14 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
       editor
     });
   }, [
-    mgr.activeId, mgr.activeName, mgr.tagline, mgr.loading, mgr.progress, mgr.decoding,
+    mgr.activeId, mgr.activeName, mgr.tagline, mgr.loading, mgr.progress,
     mgr.ready, mgr.failed, mgr.failReason, mgr.retry, mgr.unitScale, mgr.select, flying, vpTick, playViewport, stopFly, frameAerial, editor, onState
   ]);
 
   return (
     <>
       <RenderPacer busy={!mgr.ready || mgr.loading || flying || SCENE_BY_ID[mgr.activeId]?.format === 'video360'} />
-      <HotspotProjector sceneId={mgr.activeId} ready={mgr.ready} />
+      <HotspotProjector sceneId={mgr.activeId} />
       {!viewerMode && <Gizmo sceneId={mgr.activeId} />}
       {!viewerMode && <ColliderBoxes sceneId={mgr.activeId} renderer={mgr.renderer} />}
       {!viewerMode && mgr.ready && !mgr.loading && !flying && <HotspotGizmo sceneId={mgr.activeId} />}
@@ -502,7 +493,7 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
 
 /** Projects the active scene's hotspots to screen pixels each frame for the
  *  DOM markers. Runs after the walker (child component -> later useFrame). */
-function HotspotProjector({ sceneId, ready }: { sceneId: string; ready: boolean }) {
+function HotspotProjector({ sceneId }: { sceneId: string }) {
   const { camera, size } = useThree();
   const idRef = useRef(sceneId);
   idRef.current = sceneId;
@@ -510,19 +501,18 @@ function HotspotProjector({ sceneId, ready }: { sceneId: string; ready: boolean 
 
   useFrame(() => {
     const list: ProjectedHotspot[] = [];
-    for (const h of ready ? hotspotsFor(idRef.current) : []) {
+    for (const h of hotspotsFor(idRef.current)) {
       p.set(h.position[0], h.position[1], h.position[2]);
-      const dist = p.distanceTo(camera.position) / (walkerCfg.unitScale || 1);
+      const dist = p.distanceTo(camera.position);
       p.project(camera);
       list.push({
         id: h.id, type: h.type, label: h.label, dist,
         x: (p.x * 0.5 + 0.5) * size.width,
         y: (-p.y * 0.5 + 0.5) * size.height,
-        onScreen: p.z >= -1 && p.z < 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1
+        onScreen: p.z < 1 && Math.abs(p.x) < 1.3 && Math.abs(p.y) < 1.3
       });
     }
     list.sort((a, b) => b.dist - a.dist); // far ones drawn first
-    projected.sceneId = idRef.current;
     projected.list = list;
   });
   return null;
@@ -534,7 +524,7 @@ function HotspotProjector({ sceneId, ready }: { sceneId: string; ready: boolean 
 
 /** `property` is set on /studio/<property>: the editor works inside that
  *  client's spaces only (scenes.ts scopeToProperty, called before mount). */
-export default function App({ property, previewOnly = false }: { property?: Property; previewOnly?: boolean } = {}) {
+export default function App({ property }: { property?: Property } = {}) {
   const [state, setState] = useState<ViewerState | null>(null);
   const [isTouch] = useState(() => isTouchDevice());
   const editing = editorActive();
@@ -577,7 +567,6 @@ export default function App({ property, previewOnly = false }: { property?: Prop
     const conf = SCENE_BY_ID[firstScene()];
     return (
       <div className="app-root">
-        <div className="vw" data-gate="">
         <div className="vw-enter">
           <div className="vw-enter-in">
             <p className="vw-enter-brand">Virtual tour</p>
@@ -588,8 +577,7 @@ export default function App({ property, previewOnly = false }: { property?: Prop
             </p>
           </div>
         </div>
-        <EnquiryPanel sceneId={firstScene()} sceneName={conf?.name} whatsapp={uiConfig.whatsapp} enquiries={uiConfig.enquiries !== false} preview={editing || previewOnly} />
-        </div>
+        <EnquiryPanel sceneId={firstScene()} sceneName={conf?.name} whatsapp={uiConfig.whatsapp} enquiries={uiConfig.enquiries !== false} />
       </div>
     );
   }
@@ -620,7 +608,6 @@ export default function App({ property, previewOnly = false }: { property?: Prop
           isTouch={isTouch}
           autoStart={previewing}
           tour={previewing}
-          previewOnly={previewOnly}
         />
       )}
 

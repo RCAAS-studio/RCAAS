@@ -62,26 +62,14 @@ export function TableBooking({ project, booking, tourSpace, preview = false, ini
   const [table, setTable] = useState(initialTable); // a table id, 'any', or none yet
   const [hover, setHover] = useState('');
   const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '', website: '' });
-  const [renderedAt, setRenderedAt] = useState(() => Date.now());
+  const [renderedAt] = useState(() => Date.now());
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const availabilityRequest = useRef(0);
   const [done, setDone] = useState<{ label: string; date: string; time: string; party: number; email: boolean } | null>(null);
 
-  const load = async (date?: string) => {
-    const generation = ++availabilityRequest.current;
-    setLoading(true);
-    try {
-      const a = await (preview ? getPreviewAvailability : getAvailability)(project, date, booking.outlet);
-      if (generation === availabilityRequest.current) setAvail(a);
-    } catch (e) {
-      if (generation === availabilityRequest.current) { setAvail(null); setError((e as Error).message); }
-    } finally {
-      if (generation === availabilityRequest.current) setLoading(false);
-    }
-  };
-  useEffect(() => { load(); }, [project, booking.outlet, preview]); // eslint-disable-line react-hooks/exhaustive-deps -- booking identity
+  const load = (date?: string) =>
+    (preview ? getPreviewAvailability : getAvailability)(project, date, booking.outlet).then((a) => { if (a) setAvail(a); }).catch((e: Error) => setError(e.message));
+  useEffect(() => { load(); }, [project]); // eslint-disable-line react-hooks/exhaustive-deps -- once per project
 
   const byId = (id: string) => booking.tables.find((t) => t.id === id);
   const slots = avail?.slots ?? [];
@@ -99,7 +87,7 @@ export function TableBooking({ project, booking, tourSpace, preview = false, ini
   const pickedTable = table === 'any' ? 'any' : table && byId(table) && stateOf(byId(table)!) === 'free' ? table : '';
   const pickedTime = slot && timeWorks(slot) ? time : '';
   const chosen = pickedTable && pickedTable !== 'any' ? byId(pickedTable)! : null;
-  const ready = !loading && !!(avail && pickedTime && pickedTable);
+  const ready = !!(avail && pickedTime && pickedTable);
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   // What's on screen right now, in this panel: GSAP warns about an empty target, and the
   // free tables, times or form are often not there yet (loading, nothing free).
@@ -177,7 +165,7 @@ export function TableBooking({ project, booking, tourSpace, preview = false, ini
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sending || !avail || !ready || preview) return;
+    if (!avail || !ready || preview) return;
     if (!form.name.trim() || !form.phone.trim()) return setError('Add your name and phone, so we can confirm.');
     const problem = contactProblem(form);
     if (problem) return setError(problem);
@@ -199,7 +187,7 @@ export function TableBooking({ project, booking, tourSpace, preview = false, ini
     }
   };
 
-  if (error && !avail && !loading) return <div className="tb-note" role="alert">{error} <button type="button" className="tb-ghost" onClick={() => { setError(''); load(); }}>Try again</button></div>;
+  if (error && !avail) return <p className="tb-note">{error}</p>;
   const tip = hover ? byId(hover) : null;
   const say: Record<TableState, string> = { free: 'Free', small: `Too small for ${party}`, taken: pickedTime ? `Booked at ${pickedTime}` : 'Booked all day' };
 
@@ -212,19 +200,18 @@ export function TableBooking({ project, booking, tourSpace, preview = false, ini
             <h3>Request sent</h3>
             <p>{done.label}, {dayParts(done.date).long} at {done.time}, for {done.party}.</p>
             <p className="tb-dim">We&apos;ll confirm by phone{done.email ? ' or email' : ''} shortly. Nothing is booked until we do.</p>
-            <button type="button" className="tb-ghost" onClick={() => { setRenderedAt(Date.now()); setDone(null); }}>Book another table</button>
+            <button type="button" className="tb-ghost" onClick={() => setDone(null)}>Book another table</button>
           </div>
         ) : (
           <>
             <Step n={1} done={!!avail} title="Day" />
-            <p className="tb-dim tb-fine">Venue time zone · {booking.timezone}</p>
             <div className="tb-days" role="listbox" aria-label="Day">
               {avail?.dates.slice(0, 21).map((d) => {
                 const p = dayParts(d.date);
                 return (
                   <button key={d.date} type="button" role="option" aria-selected={d.date === avail.date}
                     className={`tb-day${d.date === avail.date ? ' is-on' : ''}`} disabled={d.closed}
-                    onClick={() => { if (d.date !== avail.date || loading) { setTime(''); setError(''); load(d.date); } }}>
+                    onClick={() => { if (d.date !== avail.date) load(d.date); }}>
                     <small>{d.date === avail.today ? 'Today' : p.wd}</small><b>{p.day}</b><small>{d.closed ? 'Closed' : p.month}</small>
                   </button>
                 );
@@ -240,7 +227,7 @@ export function TableBooking({ project, booking, tourSpace, preview = false, ini
 
             <Step n={3} done={!!pickedTime} title="Time" />
             <div className="tb-times">
-              {loading ? <p className="tb-dim" role="status">Checking availability…</p> : slots.length ? slots.map((s) => {
+              {slots.length ? slots.map((s) => {
                 const ok = timeWorks(s);
                 return (
                   <button key={s.time} type="button" className={`tb-time${s.time === pickedTime ? ' is-on' : ''}`} disabled={!ok}
@@ -293,7 +280,7 @@ export function TableBooking({ project, booking, tourSpace, preview = false, ini
             </form>
           )}
           {/* Every time that day taken for this party: they can wait for one to open up. */}
-          {!loading && avail && slots.length > 0 && !slots.some((s) => s.free.some(fits)) && (
+          {avail && slots.length > 0 && !slots.some((s) => s.free.some(fits)) && (
             <WaitlistForm key={`${avail.date}-${party}`} project={project} preview={preview}
               what={`a table for ${party} on ${dayParts(avail.date).long}`} request={{ of: 'table', date: avail.date, party, outlet: booking.outlet }} />
           )}

@@ -52,8 +52,6 @@ export interface ApiScene {
   building?: string;
   floor?: string;
   propertyId?: string | null;
-  /** The draft's own picture (studio list only), an /api/assets path; null = automatic. */
-  thumb?: string | null;
 }
 
 /** A client (§5.1): one hotel, college or campus. Spaces point at it.
@@ -62,8 +60,6 @@ export interface ApiScene {
 export type ProjectStatus = 'in-progress' | 'delivered' | 'archived';
 /** What kind of place a project is (server store.js PLACE_KINDS; the studio's siteTemplates.ts). */
 export type PlaceKind = 'hotel' | 'restaurant' | 'venue' | 'college' | 'heritage' | 'other';
-
-export interface ProjectCover { image?: string; space?: string; x?: number; y?: number }
 
 export interface Property {
   id: string;
@@ -91,9 +87,6 @@ export interface Property {
   kind?: PlaceKind;
   /** When the status last changed; absent until it first does. */
   statusAt?: string;
-  /** Its cover (2026-12-18): an uploaded picture or one space's picture, with a focal point
-   *  (0–1 from the left and top). Absent: automatic, the first open space's picture. */
-  cover?: ProjectCover;
   /** Only on GET /api/properties. */
   spaceCount?: number;
   /** Only on GET /api/properties: booking requests needing a reply, enquiries in the last 7 days. */
@@ -148,8 +141,6 @@ export interface Track {
   transcript?: string;
   /** Total flight time. Absent on docs saved before 2026-09-17 → 4 s. */
   seconds?: number;
-  /** Absent → smooth (viewpoint.types TrackEase). */
-  ease?: import('./viewpoint.types').TrackEase;
   /** Filmstrip thumbnail (data URL). Absent → none. */
   thumb?: string | null;
 }
@@ -195,10 +186,6 @@ export interface SceneDoc {
   title: string;
   /** Absent or null in older docs: as scanned. */
   look?: SceneLook | null;
-  /** The space's own picture (cards, link previews, the tour's loading screen): an uploaded
-   *  /api/assets/ast_preview_… path, never inline once saved. Absent or null in older docs: the
-   *  first camera track's picture, else a placeholder (2026-12-18). */
-  thumb?: string | null;
   splat: {
     format: ModelFormat;
     // high is mandatory (CLAUDE.md §7.5 won't publish without it); medium/low

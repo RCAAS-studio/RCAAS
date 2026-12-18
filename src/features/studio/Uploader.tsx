@@ -121,8 +121,6 @@ export function Uploader({ propertyId = null, onClose, onCreated }: UploaderProp
   const [sessionError, setSessionError] = useState('');
   const [up, setUp] = useState<UpChoice>('auto');
   const [mode, setMode] = useState<'scan' | 'photos'>('scan');
-  const controllers = useRef(new Map<VariantTier, AbortController>()).current;
-  useEffect(() => () => { for (const controller of controllers.values()) controller.abort(); }, [controllers]);
 
   useEffect(() => {
     getSession()
@@ -138,7 +136,7 @@ export function Uploader({ propertyId = null, onClose, onCreated }: UploaderProp
   }, []);
 
   const runUpload = useCallback((tier: VariantTier, files: StagedFile[]) => {
-    if (!files.length || controllers.has(tier)) return;
+    if (!files.length) return;
     const bytesTotal = files.reduce((sum, f) => sum + f.file.size, 0);
     setSlot(tier, { status: 'uploading', fileCount: files.length, progress: { bytesSent: 0, bytesTotal }, error: undefined, result: undefined });
     // one 360 camera video is a space of its own (panoModel.ts); only as the main file
@@ -147,17 +145,12 @@ export function Uploader({ propertyId = null, onClose, onCreated }: UploaderProp
       setSlot(tier, { status: 'error', error: 'A 360 video goes in the High slot: it has no lighter versions.' });
       return;
     }
-    const controller = new AbortController();
-    controllers.set(tier, controller);
-    const onProgress = (p: UploadProgress) => setSlot(tier, { progress: p });
     (video
-      ? uploadVideo360(files[0].file, onProgress, propertyId, false, controller.signal)
-      : uploadVariant(files, onProgress, { up, onStage: (stage) => setSlot(tier, { stage }), project: propertyId, signal: controller.signal }))
+      ? uploadVideo360(files[0].file, (p) => setSlot(tier, { progress: p }), propertyId)
+      : uploadVariant(files, (p) => setSlot(tier, { progress: p }), { up, onStage: (stage) => setSlot(tier, { stage }), project: propertyId }))
       .then((result) => setSlot(tier, { status: 'done', result, stage: '' }))
-      .catch((err: unknown) => setSlot(tier, { status: 'error', stage: '',
-        error: controller.signal.aborted ? 'Upload paused.' : err instanceof Error ? err.message : 'Upload failed.' }))
-      .finally(() => controllers.delete(tier));
-  }, [controllers, setSlot, up, propertyId]);
+      .catch((err: unknown) => setSlot(tier, { status: 'error', stage: '', error: err instanceof Error ? err.message : 'Upload failed.' }));
+  }, [setSlot, up, propertyId]);
 
   const canCreate = title.trim().length > 0 && slots.high.status === 'done' && !creating;
 
@@ -225,7 +218,6 @@ export function Uploader({ propertyId = null, onClose, onCreated }: UploaderProp
               {(['high', 'medium', 'low'] as const).map((tier) => (
                 <VariantSlot
                   key={tier} tier={tier} state={slots[tier]} onFiles={(files) => runUpload(tier, files)}
-                  onPause={() => controllers.get(tier)?.abort()}
                   off={tier !== 'high' && !!slots.high.result?.format && slots.high.result.format !== 'lcc2'}
                 />
               ))}
@@ -290,9 +282,8 @@ function SignIn({ error, onSignedIn }: { error: string; onSignedIn: () => void }
 
 /* -------------------------------------------------------------------- */
 
-export function VariantSlot({ tier, state, onFiles, onPause, off = false }: {
+export function VariantSlot({ tier, state, onFiles, off = false }: {
   tier: VariantTier; state: SlotState; onFiles: (files: StagedFile[]) => void;
-  onPause?: () => void;
   /** A 3D-model space has one model, no lower-density variants. */
   off?: boolean;
 }) {
@@ -361,11 +352,6 @@ export function VariantSlot({ tier, state, onFiles, onPause, off = false }: {
                 {' · '}{state.fileCount} file{state.fileCount === 1 ? '' : 's'}</>}
           </p>
         </div>
-      )}
-      {state.status === 'uploading' && onPause && (
-        <button type="button" className="up-browse-zip" onClick={onPause}>
-          {state.progress?.phase === 'processing' ? 'Stop waiting' : 'Pause upload'}
-        </button>
       )}
 
       {state.status === 'done' && state.result && (

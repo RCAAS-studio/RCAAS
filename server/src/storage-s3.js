@@ -87,7 +87,7 @@ export function createS3Driver(env = process.env, { folderOf = async () => null 
   const uriFor = (key) => `${base}/${enc(bucket)}/${key.split('/').map(enc).join('/')}`;
 
   /** One signed request. Resolves with the response (body unread) — or rejects on network trouble. */
-  function request(method, key, { query = {}, headers = {}, body = null, payloadHash = 'UNSIGNED-PAYLOAD', signal } = {}) {
+  function request(method, key, { query = {}, headers = {}, body = null, payloadHash = 'UNSIGNED-PAYLOAD' } = {}) {
     const uriPath = key === null ? `${base}/${enc(bucket)}` : uriFor(key);
     const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
     const all = { host: endpoint.host, 'x-amz-date': amzDate, 'x-amz-content-sha256': payloadHash, ...headers };
@@ -96,7 +96,7 @@ export function createS3Driver(env = process.env, { folderOf = async () => null 
     return new Promise((resolve, reject) => {
       const req = lib.request({
         protocol: endpoint.protocol, hostname: endpoint.hostname, port: endpoint.port || undefined, agent,
-        method, path: uriPath + (qs ? `?${qs}` : ''), headers: { ...all, authorization }, signal
+        method, path: uriPath + (qs ? `?${qs}` : ''), headers: { ...all, authorization }
       }, resolve);
       req.on('error', reject);
       req.setTimeout(60000, () => req.destroy(new Error('The storage service did not answer in time.')));
@@ -138,7 +138,7 @@ export function createS3Driver(env = process.env, { folderOf = async () => null 
     name: 's3',
 
     /** S3 needs the length up front: a file stream says so; anything else is spooled to a temp file first. */
-    async put(assetId, rel, readStream, contentType, { createOnly = false, contentMd5 } = {}) {
+    async put(assetId, rel, readStream, contentType) {
       let file = typeof readStream.path === 'string' && !readStream.readableFlowing ? readStream.path : null;
       let spooled = null;
       try {
@@ -149,20 +149,10 @@ export function createS3Driver(env = process.env, { folderOf = async () => null 
           file = spooled;
         }
         const { size } = await fs.stat(file);
-        const response = await request('PUT', await keyOf(assetId, rel), {
-          headers: {
-            'content-length': size,
-            'content-type': contentType,
-            ...(createOnly && { 'if-none-match': '*' }),
-            ...(contentMd5 && { 'content-md5': contentMd5 })
-          },
+        await ok(await request('PUT', await keyOf(assetId, rel), {
+          headers: { 'content-length': size, 'content-type': contentType },
           body: size ? createReadStream(file) : Buffer.alloc(0)
-        });
-        if (createOnly && response.statusCode === 412) {
-          response.resume();
-          throw Object.assign(new Error('The destination object already exists.'), { code: 'EEXIST' });
-        }
-        (await ok(response, 'upload')).resume();
+        }), 'upload');
       } finally {
         if (spooled) await fs.rm(spooled, { force: true });
       }
@@ -178,13 +168,9 @@ export function createS3Driver(env = process.env, { folderOf = async () => null 
     /** A stream at once (the interface is synchronous); the bytes follow as they arrive. */
     get(assetId, rel, { range } = {}) {
       const out = new PassThrough();
-      const controller = new AbortController();
-      let incoming;
-      out.once('close', () => { if (!incoming?.complete) controller.abort(); });
       const headers = range ? { range: `bytes=${range.start ?? 0}-${range.end ?? ''}` } : {};
       keyOf(assetId, rel)
-        .then((key) => request('GET', key, { headers, payloadHash: EMPTY_SHA256, signal: controller.signal }))
-        .then((res) => { incoming = res; return res; })
+        .then((key) => request('GET', key, { headers, payloadHash: EMPTY_SHA256 }))
         .then((res) => ok(res, 'read'))
         .then((res) => res.on('error', (e) => out.destroy(e)).pipe(out))
         .catch((e) => out.destroy(e));

@@ -87,11 +87,11 @@ export function TrackInspector({ ed, track, sceneId, onDelete, onBump }: TrackIn
           onChange={(x) => editable && (ed.setViewSeconds(track.id, x), onBump())} />
       </Section>
 
-      <Section title={`Keyframes: ${track.path?.length || 0}`}>
+      <Section title={`Path — ${track.path?.length || 0} waypoint(s)`}>
         {editable && (
           <div className="ed2-row">
             <button onClick={() => ed.updateViewToCurrent(track.id)} title="Replaces the whole path with where you are now">Set to current</button>
-            <button onClick={() => ed.appendWpTo(track.id)}>＋ Keyframe</button>
+            <button onClick={() => ed.appendWpTo(track.id)}>＋ Waypoint</button>
           </div>
         )}
         <ol className="ed2-wps">
@@ -100,15 +100,15 @@ export function TrackInspector({ ed, track, sceneId, onDelete, onBump }: TrackIn
               <span>{i === track.path.length - 1 ? 'View' : `#${i + 1}`} [{w.pos.map((n) => n.toFixed(1)).join(', ')}]</span>
               <span className="ed2-wp-tools">
                 <button onClick={() => ed.goToWp(track.id, i)} title="Take the camera there">Go</button>
-                {editable && <button onClick={() => ed.setWpTo(track.id, i)} title="Move this keyframe to where you are now">Set here</button>}
+                {editable && <button onClick={() => ed.setWpTo(track.id, i)} title="Move this waypoint to where you are now">Set here</button>}
                 {editable && track.path.length > 1 && (
-                  <button onClick={() => ed.removeWpFrom(track.id, i)} aria-label={`Remove keyframe ${i + 1}`}>✕</button>
+                  <button onClick={() => ed.removeWpFrom(track.id, i)} aria-label={`Remove waypoint ${i + 1}`}>✕</button>
                 )}
               </span>
             </li>
           ))}
         </ol>
-        {editable && <p className="ed2-muted ed2-fine">To move a keyframe: Go, adjust the view (WASD, drag to look), then Set here. The last one is where visitors arrive.</p>}
+        {editable && <p className="ed2-muted ed2-fine">To move a viewpoint: Go, adjust the view (WASD, drag to look), then Set here. The last one is where visitors arrive.</p>}
       </Section>
 
       {editable && <NarrationSection sceneId={sceneId} track={track} />}

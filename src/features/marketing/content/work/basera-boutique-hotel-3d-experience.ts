@@ -28,7 +28,7 @@ export const basera: CaseStudyContent = {
     { label: 'Methods', value: 'Handheld SLAM laser scanning, Gaussian splatting' },
   ],
   // the live tour on RCAAS Studio (project "baseras"; banquet hall published 2026-11-24)
-  embedUrl: 'https://tours.rcaas.tech/baseras',
+  embedUrl: 'https://rcaas.tech/t/baseras',
   location: 'Babar Mahal, Kathmandu',
   date: '2026-11',
   embedDemo: 'basera',

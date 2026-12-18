@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardBox, separateMarkers, showsCard, NEAR_DISTANCE, CARD_W, CARD_H } from '../src/features/hotspots/hotspotLayout.ts';
+import { cardBox, nearestIds, showsCard, NEAR_DISTANCE, CARD_W, CARD_H } from '../src/features/hotspots/hotspotLayout.ts';
 import { safeUrl, resolveAsset, assetUrl } from '../src/lib/api.ts';
 import { bookingHref, stayProblem, nightsBetween, isoDay, venueDay, freeForStay, roomsNeeded } from '../src/features/booking/booking.ts';
 import { resolveInitialTier } from '../src/features/scene/deviceTier.ts';
@@ -93,14 +93,11 @@ test('a card never leaves the screen, even for markers at the edges', () => {
   }
 });
 
-test('visitor markers keep overlapping targets apart and retain the focused marker', () => {
-  const near = { id: 'near', x: 15, y: 20, dist: 2 };
-  const far = { id: 'far', x: 24, y: 20, dist: 7 };
-  const other = { id: 'other', x: 75, y: 20, dist: 5 };
-  const markers = [far, near, other];
-  assert.deepEqual(separateMarkers(markers, null), [other, near]);
-  assert.deepEqual(separateMarkers(markers, 'far'), [other, far]);
-  assert.deepEqual(markers, [far, near, other]);
+test('only the nearest few hotspots get a card', () => {
+  const list = [{ id: 'far', dist: 30 }, { id: 'near', dist: 2 }, { id: 'mid', dist: 9 }, { id: 'close', dist: 4 }];
+  assert.deepEqual([...nearestIds(list, 2)].sort(), ['close', 'near']);
+  assert.equal(nearestIds(list, 10).size, 4);
+  assert.deepEqual(list.map((m) => m.id), ['far', 'near', 'mid', 'close'], 'input left in its order');
 });
 
 test('a text hotspot\'s reveal setting overrides the nearest-few default', () => {
@@ -424,20 +421,6 @@ test('collision boxes: stand on one, get pushed off a turned wall, and pass unto
   const h = r.intersectsCapsule(cap(4.7, 0, 0));
   assert.ok(h.hit);
   close(h.delta, -0.1, 0, 0);
-});
-
-test('a still walker on uneven ground is pushed straight up, not sideways; walls still push sideways', async () => {
-  const { groundPush } = await import('../src/features/scene/collision.ts');
-  // a 20° slope's push (normal tilted in x): straight up, enough to clear the same plane
-  const n = { x: Math.sin(20 * Math.PI / 180), y: Math.cos(20 * Math.PI / 180), z: 0 };
-  const p = groundPush({ x: n.x * 0.01, y: n.y * 0.01, z: 0 });
-  assert.equal(p.x, 0); assert.equal(p.z, 0);
-  assert.ok(Math.abs(p.y * n.y - 0.01) < 1e-9, 'clears the plane by the same depth');
-  // a wall (horizontal push) and a ceiling (downward) keep their push
-  assert.deepEqual(groundPush({ x: -0.1, y: 0, z: 0 }), { x: -0.1, y: 0, z: 0 });
-  assert.deepEqual(groundPush({ x: 0, y: -0.05, z: 0 }), { x: 0, y: -0.05, z: 0 });
-  // steeper than 45°: still slides
-  assert.deepEqual(groundPush({ x: 0.08, y: 0.05, z: 0 }), { x: 0.08, y: 0.05, z: 0 });
 });
 
 test('a hotspot lands on the surface in the middle of the view, not in the air', async () => {

@@ -16,7 +16,6 @@
     "assets:mirror": "node scripts/mirror-assets.js",
     "make-admin": "node scripts/make-admin.js",
     "db:import-users": "node scripts/import-users.js",
-    "db:documents": "node scripts/migrate-documents.js",
     "seed:sample": "node scripts/seed-sample-site.mjs",
     "seed:basera": "node scripts/seed-basera-site.mjs"
   },

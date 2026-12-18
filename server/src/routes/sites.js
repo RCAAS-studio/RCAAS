@@ -3,8 +3,7 @@
  * live tour — its story, its rooms, photos, floor plan, a menu, and the
  * enquiry form. The tour itself is the published one, embedded as-is. The
  * studio edits a draft; publishing copies it to what the public page reads.
- * Stored as one document per project (docStore.js 'sites': data/sites/<project>.json, or
- * app.sites): { draft, published, publishedAt, scheduled? }.
+ * Stored as data/sites/<project>.json: { draft, published, publishedAt, scheduled? }.
  * Photos are the asset `site_<project>`.
  *
  *   GET  /api/sites/:id           public: the published site, ready to render
@@ -18,11 +17,13 @@
  */
 import { Router } from 'express';
 import express from 'express';
+import fs from 'fs/promises';
+import path from 'path';
 import { Readable } from 'stream';
 import { randomUUID } from 'node:crypto';
-import * as docs from '../docStore.js';
+import { DATA_DIR, writeFileWhole } from '../dataDir.js';
 import * as storage from '../storage.js';
-import { BRAND_FONTS, getProperty, getPublishedScene, getEmbed, listScenes, listPublished } from '../store.js';
+import { getProperty, getPublishedScene, getEmbed, listScenes, listPublished } from '../store.js';
 import { requireEditorSession } from '../middleware/auth.js';
 import { visibleProject } from '../middleware/projectAccess.js';
 import { imageKind, imageSize } from './assets.js';
@@ -47,23 +48,28 @@ const wrap = (fn) => (req, res, next) => withWriteLock('documents', () => withWr
   return fn(req, res);
 })).catch(next);
 
-const siteKey = (pid) => {
+const SITES_DIR = path.join(DATA_DIR, 'sites');
+const fileOf = (pid) => {
   if (typeof pid !== 'string' || !/^[a-z0-9-]+$/.test(pid)) throw Object.assign(new Error('Invalid project id.'), { status: 400 });
-  return pid;
+  return path.join(SITES_DIR, `${pid}.json`);
 };
 export async function readSite(pid) {
-  const data = await docs.get('sites', siteKey(pid));
-  if (data !== null && (typeof data !== 'object' || Array.isArray(data))) throw new Error('Invalid website file.');
-  return data;
+  try {
+    const data = JSON.parse(await fs.readFile(fileOf(pid), 'utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid website file.');
+    return data;
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
 }
-/** A project's whole website document. Only this file and the seed scripts (with the API stopped) write it. */
-export const writeSite = (pid, data) => docs.put('sites', siteKey(pid), data);
-const write = writeSite;
+async function write(pid, data) {
+  await fs.mkdir(SITES_DIR, { recursive: true });
+  await writeFileWhole(fileOf(pid), JSON.stringify(data, null, 2));
+}
 export const removeSite = async (pid) => withWriteLock('documents', () => withWriteLock(`site:${pid}`, async () => {
-  await docs.transaction(async () => {
-    await docs.remove('sites', siteKey(pid));
-    await removeReservations(pid);
-  });
+  await fs.rm(fileOf(pid), { force: true });
+  await removeReservations(pid);
   await storage.remove(`site_${pid}`);
   assetsChanged();
 }));
@@ -99,7 +105,6 @@ export function cleanSite(d, pid) {
   d = d && typeof d === 'object' ? d : {};
   return {
     style: STYLES.includes(d.style) ? d.style : STYLES[0],
-    ...(BRAND_FONTS.includes(d.font) ? { font: d.font } : {}),
     hero: { eyebrow: s(d.hero?.eyebrow, 80), title: s(d.hero?.title, 120), lede: s(d.hero?.lede, 400), space: id(d.hero?.space), image: img(d.hero?.image) },
     facts: list(d.facts, 6, (f) => ({ n: s(f?.n, 20), k: s(f?.k, 60) })).filter((f) => f.n || f.k),
     story: { title: s(d.story?.title, 120), body: s(d.story?.body, 2000) },
@@ -268,8 +273,11 @@ export async function publicStays(pid, site) {
  *  tours page: which projects, when they last changed, the project's name and
  *  the site's headline. Only what /s/<project> already shows anyone. */
 sitesRouter.get('/', wrap(async (req, res) => {
+  let files;
+  try { files = await fs.readdir(SITES_DIR); } catch { files = []; }
   const out = [];
-  for (const [pid] of await docs.keys('sites')) {
+  for (const f of files.filter((x) => x.endsWith('.json'))) {
+    const pid = f.slice(0, -5);
     const saved = await readSite(pid);
     const p = saved?.published && (await getProperty(pid));
     if (p?.features.website) out.push({ id: pid, publishedAt: saved.publishedAt ?? null, title: p.title, line: saved.published.hero?.title || saved.published.hero?.lede || '' });
@@ -327,7 +335,7 @@ async function renderSite(p, site, publishedAt) {
     tour: tour && embed ? {
       space: tour.id, title: tour.title, key: embedKey(tour.id, embed.version),
       // its picture for link previews, when it has one (scenes.js galleryRouter)
-      thumb: tour.thumb || tour.tracks?.some((t) => t.thumb) ? `/api/gallery/${tour.id}/thumb.jpg?v=${tour.publishedVersion}` : null
+      thumb: tour.tracks?.some((t) => t.thumb) ? `/api/gallery/${tour.id}/thumb.jpg?v=${tour.publishedVersion}` : null
     } : null,
     plan,
     // What search engines are told the place is (schema.org), from what it offers, booked online or not
@@ -415,8 +423,11 @@ sitesRouter.delete('/:id/schedule', requireEditorSession, wrap(async (req, res) 
  *  ponytail: a studio save in the same millisecond could write back the old
  *  file; add a per-project write queue (like reservations.js) if that ever bites. */
 export async function publishDue(now = Date.now()) {
+  let files;
+  try { files = await fs.readdir(SITES_DIR); } catch { return 0; }
   let done = 0;
-  for (const [pid] of await docs.keys('sites')) {
+  for (const f of files.filter((x) => x.endsWith('.json'))) {
+    const pid = f.slice(0, -5);
     await withWriteLock('documents', () => withWriteLock(`site:${pid}`, async () => {
     const saved = await readSite(pid);
     if (!saved?.scheduled || Date.parse(saved.scheduled.at) > now) return;

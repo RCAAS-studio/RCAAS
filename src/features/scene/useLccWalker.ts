@@ -8,7 +8,7 @@ import { isTypingTarget } from './cameraInput';
 import { navMode } from './navMode';
 import { dropWaypoint, closeViewpoint, exportViewpoints } from './viewpoints';
 import { addHotspot } from './sceneDoc';
-import { findFloorBelow, findStandingSpot, clearOrbitDistance, groundPush } from './collision';
+import { findFloorBelow, findStandingSpot, clearOrbitDistance } from './collision';
 import { gizmo } from './transform';
 import { hotspotMove } from '../studio/hotspotMove';
 
@@ -114,7 +114,6 @@ export function useLccWalker({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return; // typing a name must not walk the camera
-      if (e.code === 'Space' && (e.target as Element | null)?.closest?.('button, a[href], [role="button"]')) return;
       if (hotspotMove.dragging) return;
       keys.current.add(e.code);
       if (e.code === 'Space') e.preventDefault();
@@ -226,13 +225,8 @@ export function useLccWalker({
     };
     const onTouchEnd = (e: TouchEvent) => {
       lastTouchAt = performance.now();
+      if (e.touches.length < 2) pinch = 0;
       const tl = touchLook.current;
-      if (pinch && e.touches.length < 2) {
-        pinch = 0;
-        const remaining = e.touches[0];
-        touchLook.current = remaining ? { id: remaining.identifier, x: remaining.clientX, y: remaining.clientY } : null;
-        return;
-      }
       if (tl && Array.from(e.changedTouches).some((t) => t.identifier === tl.id)) {
         touchLook.current = null;
       }
@@ -240,20 +234,10 @@ export function useLccWalker({
 
     // A key held as the page loses focus (a confirm box, another window, another
     // app) never sends its key-up: let go of everything, or the camera keeps moving.
-    const letGo = () => {
-      keys.current.clear();
-      onMouseUp();
-      touchLook.current = null;
-      pinch = 0;
-      wheel.current = 0;
-      touch.move.x = touch.move.y = touch.look.dx = touch.look.dy = 0;
-      touch.jump = false;
-    };
+    const letGo = () => { keys.current.clear(); dragging.current = false; el.style.cursor = ''; };
     const onHidden = () => { if (document.visibilityState === 'hidden') letGo(); };
-    const onFocusIn = (e: FocusEvent) => { if (isTypingTarget(e.target)) letGo(); };
     window.addEventListener('blur', letGo);
     document.addEventListener('visibilitychange', onHidden);
-    document.addEventListener('focusin', onFocusIn);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mousemove', onMouseMove);
@@ -268,10 +252,8 @@ export function useLccWalker({
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     return () => {
-      letGo();
       window.removeEventListener('blur', letGo);
       document.removeEventListener('visibilitychange', onHidden);
-      document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousemove', onMouseMove);
@@ -400,15 +382,10 @@ export function useLccWalker({
     });
     if (!hit?.hit || !hit.delta) return;
 
-    const d = groundPush(hit.delta);
-    pos.x += d.x;
-    pos.y += d.y;
-    pos.z += d.z;
-    // At a high frame rate gravity's per-frame floor correction is often
-    // under a millimetre. A walkable upward contact still supports the body.
-    // Keep the larger-contact rule for the existing step and steep-wall pushes.
-    const supported = d.y > 0 && d.x === 0 && d.z === 0 && vel.current.y <= 0;
-    if (supported || d.y > 0.001) {
+    pos.x += hit.delta.x;
+    pos.y += hit.delta.y;
+    pos.z += hit.delta.z;
+    if (hit.delta.y > 0.001) {
       grounded.current = true;
       if (vel.current.y < 0) vel.current.y = 0;
     }

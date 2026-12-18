@@ -40,20 +40,6 @@
   animation: vw-fade 0.3s ease;
 }
 
-/* The space's picture while its room loads (Viewer.tsx, 2026-12-18): under the start screen,
- * whose glass blurs it as it does the room, and under the veil between spaces. It fades out once
- * the room is there. One plain image, no effect of its own. */
-.vw-cover {
-  position: fixed; inset: 0; z-index: 11; width: 100%; height: 100%; object-fit: cover;
-  pointer-events: none; transition: opacity 0.8s ease;
-}
-.vw-cover:not(.is-gone) { animation: vw-fade 0.4s ease; }
-/* gone: faded, then not painted at all */
-.vw-cover.is-gone { opacity: 0; visibility: hidden; transition: opacity 0.8s ease, visibility 0s 0.8s; }
-.vw-load.has-pic { background: rgba(8, 7, 6, 0.6); }
-@media (pointer: fine) { .vw-load.has-pic { backdrop-filter: blur(14px); } }
-@media (prefers-reduced-motion: reduce) { .vw-cover, .vw-cover:not(.is-gone), .vw-cover.is-gone { animation: none; transition: none; } }
-
 /* ---- enter gate --------------------------------------------- */
 /* A hero over the room itself: the scene streams in behind it, darkened on
  * the left where the words sit. (The no-WebGL fallback reuses these
@@ -758,17 +744,6 @@ button.vw-book { border: 0; cursor: pointer; }
   /* and above the cards' backdrop, so it switches straight from Book now to
    * the enquiry card; on phones the bottom sheet must cover the bar instead */
   .vw-cta-btn { bottom: 16px; z-index: 14; }
-}
-
-/* §3 rule 4 on the start screen too (2026-12-18): the enquiry button and its sheet sit above it.
- * Phones keep the button in a strip under the gate, and a missing scan says an enquiry still works. */
-.vw:is([data-gate], [data-loading]) .vw-cta-btn,
-.vw:is([data-gate], [data-loading]) .vw-sheet-scrim { z-index: 15; }
-.vw:is([data-gate], [data-loading]) .vw-sheet { z-index: 16; }
-@media (max-width: 760px), (pointer: coarse) {
-  .vw[data-gate] .vw-enter { bottom: calc(48px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
-  .vw[data-gate] .vw-enter-in { margin-block: auto; flex: 0 0 auto; max-width: 100%; }
-  .vw-sheet { max-height: 88dvh; }
 }
 
 /* ---- the AI concierge (ConciergePanel) ---- */

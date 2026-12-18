@@ -36,21 +36,14 @@ export function RenderPacer({ busy }: { busy: boolean }) {
   useEffect(() => {
     activeAt.current = performance.now();
     const wake = () => { activeAt.current = performance.now(); invalidate(); };
-    const updateVisibility = () => {
-      if (!document.hidden) { wake(); return; }
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-    };
     const onMove = (e: PointerEvent) => { if (e.buttons) wake(); };
     const events = ['keydown', 'pointerdown', 'wheel', 'touchstart', 'touchmove', 'resize'];
     for (const ev of events) window.addEventListener(ev, wake, { passive: true });
     window.addEventListener('pointermove', onMove, { passive: true });
-    document.addEventListener('visibilitychange', updateVisibility);
     invalidate();
     return () => {
       for (const ev of events) window.removeEventListener(ev, wake);
       window.removeEventListener('pointermove', onMove);
-      document.removeEventListener('visibilitychange', updateVisibility);
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       pacing.idle = false;
@@ -58,7 +51,6 @@ export function RenderPacer({ busy }: { busy: boolean }) {
   }, [invalidate]);
 
   useFrame(() => {
-    if (document.hidden) { pacing.idle = true; return; }
     const now = performance.now();
     if (!seen.current.equals(camera.matrixWorld)) {
       seen.current.copy(camera.matrixWorld);

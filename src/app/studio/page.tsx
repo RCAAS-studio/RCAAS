@@ -14,7 +14,6 @@ import { NewProjectDialog } from '../../features/studio/NewProjectDialog';
 import { TeamDialog } from '../../features/studio/TeamDialog';
 import { StorageDialog } from '../../features/studio/StorageDialog';
 import { ShareDialog, BrandingDialog, EnquiriesDialog } from '../../features/studio/ProjectDialogs';
-import { focus } from '../../features/studio/CoverPicker';
 import type { ApiScene, ProjectStatus, Property } from '../../@types/scene.types';
 import '../../features/studio/editor.css';
 
@@ -68,35 +67,13 @@ export default function StudioPage() {
 
   // Each project's picture: its first published space's view (the public gallery list).
   const [pics, setPics] = useState<Record<string, string>>({});
-  // each published space's picture, for a cover set to one space
-  const [spacePics, setSpacePics] = useState<Record<string, string>>({});
-  // How many of each project's spaces are live (published), from the same list.
-  const [liveCounts, setLiveCounts] = useState<Record<string, number> | null>(null);
   useEffect(() => {
     getGallery().then((list) => {
       const out: Record<string, string> = {};
-      const n: Record<string, number> = {};
-      const each: Record<string, string> = {};
-      for (const g of list ?? []) {
-        if (g.thumb) each[g.id] = apiUrl(g.thumb) ?? '';
-        if (!g.propertyId) continue;
-        n[g.propertyId] = (n[g.propertyId] ?? 0) + 1;
-        if (g.thumb && !out[g.propertyId]) out[g.propertyId] = apiUrl(g.thumb) ?? '';
-      }
+      for (const g of list ?? []) if (g.propertyId && g.thumb && !out[g.propertyId]) out[g.propertyId] = apiUrl(g.thumb) ?? '';
       setPics(out);
-      setSpacePics(each);
-      setLiveCounts(n);
-    }).catch(() => {}); // no pictures: the placeholders stay
+    }).catch(() => {}); // no pictures: the letter tiles stay
   }, []);
-  const [query, setQuery] = useState('');
-  /** A card's picture: the cover the owner chose (its picture, or one space's), else the first live space's. */
-  const coverFor = (p: Property): { src?: string; pos?: string } => {
-    const c = p.cover;
-    if (c?.image) return { src: apiUrl(c.image) ?? undefined, pos: focus(c.x, c.y) };
-    const space = c?.space ? apiUrl(scenes.find((x) => x.id === c.space)?.thumb) ?? spacePics[c.space] : undefined;
-    if (space) return { src: space, pos: focus(c!.x, c!.y) };
-    return { src: pics[p.id] };
-  };
 
   const load = useCallback(() => {
     setError('');
@@ -118,10 +95,7 @@ export default function StudioPage() {
   const known = new Set((properties ?? []).map((p) => p.id));
   const loose = scenes.filter((s) => !s.propertyId || !known.has(s.propertyId));
   // Last opened first, so the project you're working on is the first card.
-  const q = query.trim().toLowerCase();
-  const ordered = [...(properties ?? [])]
-    .filter((p) => !q || p.title.toLowerCase().includes(q))
-    .sort((a, b) => Number(b.id === last) - Number(a.id === last));
+  const ordered = [...(properties ?? [])].sort((a, b) => Number(b.id === last) - Number(a.id === last));
   // Archived projects stay on record, folded away at the foot of the list.
   const active = ordered.filter((p) => p.status !== 'archived');
   const archived = ordered.filter((p) => p.status === 'archived');
@@ -165,14 +139,6 @@ export default function StudioPage() {
           )}
           {!properties && !error && <p className="pl-sub">Loading projects…</p>}
 
-          {properties && properties.length >= 4 && (
-            <div className="pl-search">
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects" aria-label="Search projects"
-                onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }} />
-              {q && <span className="pl-sub" role="status">{ordered.length ? `${ordered.length} of ${properties.length}` : 'No project has that name.'}</span>}
-            </div>
-          )}
-
           {properties && properties.length === 0 && !loose.length && (
             <div className="pl-empty">
               <p>No projects yet. Add your first client with <b>New project</b>.</p>
@@ -182,7 +148,7 @@ export default function StudioPage() {
           {active.length > 0 && (
             <div className="pl-grid">
               {active.map((p) => (
-                <ProjectCard key={p.id} project={p} current={p.id === last} me={me} onChanged={load} cover={coverFor(p)} live={liveCounts ? liveCounts[p.id] ?? 0 : undefined} />
+                <ProjectCard key={p.id} project={p} current={p.id === last} me={me} onChanged={load} pic={pics[p.id]} />
               ))}
             </div>
           )}
@@ -193,7 +159,7 @@ export default function StudioPage() {
               <p className="pl-sub">Finished or dropped projects, kept with their spaces, website and history. Their published tours stay up. Restore one from its ⋯ menu.</p>
               <div className="pl-grid">
                 {archived.map((p) => (
-                  <ProjectCard key={p.id} project={p} current={false} me={me} onChanged={load} cover={coverFor(p)} live={liveCounts ? liveCounts[p.id] ?? 0 : undefined} />
+                  <ProjectCard key={p.id} project={p} current={false} me={me} onChanged={load} pic={pics[p.id]} />
                 ))}
               </div>
             </details>
@@ -227,8 +193,7 @@ export default function StudioPage() {
 /** One project: its picture, name, where it stands and what waits on it; the
  *  card opens its home, where its tools are. The ⋯ menu (its owner only) holds
  *  what changes the project itself: rename, share, branding, status, delete. */
-function ProjectCard({ project, current, me, onChanged, cover, live }: { project: Property; current: boolean; me: SessionUser | null; onChanged: () => void; cover: { src?: string; pos?: string }; live?: number }) {
-  const pic = cover.src;
+function ProjectCard({ project, current, me, onChanged, pic }: { project: Property; current: boolean; me: SessionUser | null; onChanged: () => void; pic?: string }) {
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -346,25 +311,12 @@ function ProjectCard({ project, current, me, onChanged, cover, live }: { project
   const waiting = waitingLine(project);
 
   return (
-    <div className={`pl-card pl-card-v ${current ? 'is-current' : ''} ${status === 'archived' ? 'is-archived' : ''}`}>
-      {/* The project's picture: the cover its owner chose, else its first live space's picture (the
-       *  same one the public tours show). None yet says so, rather than borrowing another project's. */}
-      <span className="pl-card-cover">
-        {pic
-          // a published space's picture, from the API (next/image isn't set up for it)
-          // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={pic} alt="" loading="lazy" style={{ objectPosition: cover.pos }} />
-          : (
-            <span className="pl-card-noimg" title="Choose a cover on the project's page, or publish a space with a picture.">
-              <b aria-hidden>{project.title.trim()[0]}</b>
-              <small>No picture yet</small>
-            </span>
-          )}
-        {live !== undefined && count > 0 && (
-          <span className={`pl-card-badge ${live ? 'is-live' : ''}`}>{live ? `${live} of ${count} live` : 'Not published'}</span>
-        )}
-      </span>
-      <span className="pl-card-body">
+    <div className={`pl-card ${current ? 'is-current' : ''} ${status === 'archived' ? 'is-archived' : ''}`}>
+      {pic
+        // a published space's picture, from the API (next/image isn't set up for it)
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img className="pl-card-pic" src={pic} alt="" loading="lazy" />
+        : <span className="pl-card-tile" aria-hidden>{project.title.trim()[0]}</span>}
       <span className="pl-card-txt">
         {renaming ? (
           <input
@@ -409,7 +361,6 @@ function ProjectCard({ project, current, me, onChanged, cover, live }: { project
           )}
         </div>
       )}
-      </span>
       {sharing && <ShareDialog project={project} onClose={() => setSharing(false)} />}
       {branding && <BrandingDialog project={project} onClose={() => { setBranding(false); onChanged(); }} />}
     </div>

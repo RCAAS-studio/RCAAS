@@ -156,24 +156,6 @@ export function setWaypointAt(sceneId: string, id: string, i: number, camera: TH
   emit();
 }
 
-/** A new waypoint at the camera, right after waypoint i (the timeline's Insert). */
-export function insertWaypointAfter(sceneId: string, id: string, i: number, camera: THREE.Camera) {
-  const vp = sessionVPs[sceneId]?.find((v) => v.id === id);
-  if (!vp || i < -1 || i >= vp.path.length) return;
-  vp.path.splice(i + 1, 0, poseWaypoint(camera));
-  emit();
-}
-
-/** Swap waypoint i with its neighbour (dir -1 earlier, +1 later). False when it can't move. */
-export function moveWaypoint(sceneId: string, id: string, i: number, dir: -1 | 1) {
-  const vp = sessionVPs[sceneId]?.find((v) => v.id === id);
-  const j = i + dir;
-  if (!vp || !vp.path[i] || !vp.path[j]) return false;
-  [vp.path[i], vp.path[j]] = [vp.path[j], vp.path[i]];
-  emit();
-  return true;
-}
-
 export function removeWaypointFrom(sceneId: string, id: string, i: number) {
   const vp = sessionVPs[sceneId]?.find((v) => v.id === id);
   if (!vp || !vp.path[i]) return;
@@ -212,7 +194,6 @@ export function loadTracks(sceneId: string, tracks: Track[], { replace = false }
       look: k.target as [number, number, number]
     })),
     thumb: t.thumb ?? undefined,
-    ...(t.ease === 'linear' ? { ease: 'linear' as const } : {}),
     ...(t.audio ? { audio: t.audio } : {}),
     ...(t.transcript ? { transcript: t.transcript } : {})
   }));

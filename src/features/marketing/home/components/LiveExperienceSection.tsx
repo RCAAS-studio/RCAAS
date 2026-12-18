@@ -3,7 +3,7 @@
 import { WithPlaceholders } from '../../components/Placeholder';
 import { SplatEmbed } from '../../components/SplatEmbed';
 import { eyebrowClass } from '../../components/ui';
-import { CHILANCHO_TOUR } from '../data';
+import { CHILANCHO_VIEWER } from '../data';
 
 export function LiveExperienceSection() {
 
@@ -18,18 +18,18 @@ return (<section id="live-experience" className="py-24 border-t border-line bg-s
               Don't just look at photos. Walk through the place.
             </h2>
             <p className="mt-4 text-base text-muted leading-relaxed">
-              This is Chilancho Stupa, captured by our team and hosted on RCAAS. Move around it on your phone or laptop. No app, no download.
+              This is Chilancho Stupa, captured by our team and available through the existing XGRIDS viewer. Move around it on your phone or laptop. No app, no download.
             </p>
           </div>
 
           {/* Interactive SplatEmbed */}
           <SplatEmbed initialDemo="chilancho" />
 
-          {CHILANCHO_TOUR && (
+          {CHILANCHO_VIEWER && (
             <p className="mt-4 text-xs font-mono text-zinc-500">
               Chilancho Stupa, Kirtipur ·{' '}
-              <a href={CHILANCHO_TOUR} className="font-semibold text-accent hover:text-accent-strong">
-                open the full tour
+              <a href={CHILANCHO_VIEWER} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent hover:text-accent-strong">
+                open it in the XGRIDS viewer ↗
               </a>
             </p>
           )}

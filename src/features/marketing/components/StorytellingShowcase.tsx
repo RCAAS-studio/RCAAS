@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Box, Film, Play } from 'lucide-react';
 import { withBase } from '../../../lib/basePath';
-import { tourHref } from '../../../lib/hosts';
+import { chilanchoStupa } from '../content/work/chilancho-stupa-digital-heritage';
 import { nextStoryTab } from '../content/storytelling';
 import { srcSetFor } from '../data/images';
 
 const POSTER = withBase('/media/hero.jpg');
 const CLIP = withBase('/media/hero.mp4');
-// The real capture, in its own RCAAS tour (2026-12-18; was the XGRIDS viewer). Our own pages
-// may frame a published tour without its embed key (TourClient).
-const VIEWER = tourHref('chilancho-stupa-chilancho');
+// This existing owner-confirmed experience loads the real capture. SplatEmbed's
+// generated canvas remains untouched and is not presented as project evidence.
+const VIEWER = chilanchoStupa.embedUrl || undefined;
 
 export function StorytellingShowcase() {
   const [mode, setMode] = useState(0);
@@ -89,13 +89,13 @@ export function StorytellingShowcase() {
                   <img src={POSTER} srcSet={srcSetFor(POSTER)} alt="Preview of the Chilancho Stupa capture" width="1600" height="900" loading="lazy" data-fx="seen" />
                   <div>
                     {viewer === 'unsupported' ? <p role="status">This browser could not start WebGL 2. Watch the capture film or try the viewer on another device.</p> : (
-                      <><button type="button" className="story-button story-button-light" onClick={loadViewer}><Play size={18} aria-hidden="true" />Load the 3D experience</button><p>Opens the RCAAS tour. Loads 3D data after you choose to explore.</p></>
+                      <><button type="button" className="story-button story-button-light" onClick={loadViewer}><Play size={18} aria-hidden="true" />Load the 3D experience</button><p>Opens the existing XGRIDS viewer. Loads 3D data after you choose to explore.</p></>
                     )}
                   </div>
                 </div>
               ) : (
                 <>
-                  <iframe title="Explore the Chilancho Stupa 3D capture" src={VIEWER} allow="fullscreen" allowFullScreen
+                  <iframe title="Explore the Chilancho Stupa 3D capture on XGRIDS" src={VIEWER} allow="fullscreen" allowFullScreen
                     referrerPolicy="strict-origin-when-cross-origin"
                     onLoad={() => setViewer(current => current === 'loading' || current === 'slow' ? 'opened' : current)}
                     onError={() => setViewer('slow')} />

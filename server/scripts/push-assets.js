@@ -6,9 +6,10 @@
  * ASSET_DRIVER=s3 on. Each asset goes to the key the API will read: its
  * project's folder (<storagePrefix>/assets/<id>/, from DATA_DIR's asset
  * record) or the legacy S3_PREFIX<id>/. A file already there with the same
- * contents is skipped. Conflicting keys are reported and never overwritten.
- * Newly copied files are read back and compared. Nothing is deleted.
- * Settings come from server/.env; variables already set (DATA_DIR,
+ * contents (size, and MD5: R2/S3 report it as the ETag of a single-part
+ * upload) is skipped, so a second run sends only what's new or changed and
+ * doubles as the check that everything arrived. Nothing is deleted, here or
+ * there. Settings come from server/.env; variables already set (DATA_DIR,
  * ASSET_DIR, S3_*) win, so production can run it with its own values.
  *
  *   cd server && npm run assets:push             copy what's missing
@@ -17,41 +18,26 @@
 import 'dotenv/config';
 import { createReadStream, promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { createS3Driver } from '../src/storage-s3.js';
 import { ASSET_DIR, contentTypeFor } from '../src/storage.js';
 import { assetRecord } from '../src/assetCatalog.js';
 
 const dry = process.argv.includes('--dry-run');
-const prefixes = new Map();
-const folderOf = async (id) => {
-  if (!prefixes.has(id)) prefixes.set(id, (await assetRecord(id))?.storagePrefix ?? null);
-  return prefixes.get(id);
-};
+// the API's own folder rule (storage.js folderOf); an unreadable record falls back to the legacy key
+const folderOf = async (id) => (await assetRecord(id).catch(() => null))?.storagePrefix ?? null;
 let s3;
 try { s3 = createS3Driver(process.env, { folderOf }); } catch (e) { console.error(e.message); process.exit(1); }
 
-async function checksum(stream, algorithm) {
-  const hash = createHash(algorithm);
-  for await (const bytes of stream) hash.update(bytes);
-  return hash.digest('hex');
-}
-const statRemote = (id, rel) => s3.stat(id, rel).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
-async function matches(id, file, localSize, remote) {
-  if (remote?.bytes !== localSize) return false;
-  if (/^[0-9a-f]{32}$/i.test(remote.etag ?? '')) {
-    return remote.etag.toLowerCase() === await checksum(createReadStream(file.full), 'md5');
-  }
-  const remoteHash = await checksum(s3.get(id, file.rel), 'sha256');
-  return remoteHash === await checksum(createReadStream(file.full), 'sha256');
-}
+const md5 = async (file) => { const h = createHash('md5'); await pipeline(createReadStream(file), h); return h.digest('hex'); };
 
 async function files(dir, base = dir) {
   const out = [];
   for (const e of await fs.readdir(dir, { withFileTypes: true })) {
     const full = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...(await files(full, base)));
-    else if (e.isFile()) out.push({ full, rel: path.relative(base, full).split(path.sep).join('/') });
+    else out.push({ full, rel: path.relative(base, full).split(path.sep).join('/') });
   }
   return out;
 }
@@ -62,36 +48,21 @@ try { assets = (await fs.readdir(ASSET_DIR, { withFileTypes: true })).filter((e)
   throw e;
 }
 
-let sent = 0, skipped = 0, bytes = 0, failed = 0;
+let sent = 0, skipped = 0, bytes = 0;
 for (const id of assets) {
   let mine = 0;
   for (const f of await files(path.join(ASSET_DIR, id))) {
-    try {
-      const { size } = await fs.stat(f.full);
-      const there = await statRemote(id, f.rel);
-      if (there) {
-        if (!(await matches(id, f, size, there))) throw new Error('Existing object differs. Investigate the destination key.');
-        skipped += 1;
-        continue;
-      }
-      if (!dry) {
-        const md5 = await checksum(createReadStream(f.full), 'md5');
-        try {
-          await s3.put(id, f.rel, createReadStream(f.full), contentTypeFor(f.rel), {
-            createOnly: true, contentMd5: Buffer.from(md5, 'hex').toString('base64')
-          });
-        } catch (error) { if (error.code !== 'EEXIST') throw error; }
-        if (!(await matches(id, f, size, await statRemote(id, f.rel)))) throw new Error('Destination checksum or size verification failed.');
-      }
-      sent += 1; mine += 1; bytes += size;
-    } catch (error) {
-      failed += 1;
-      console.error(`${id}/${f.rel}: ${error.message}`);
-    }
+    const { size } = await fs.stat(f.full);
+    const there = await s3.stat(id, f.rel).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+    // an ETag that isn't a plain MD5 (a multipart upload made elsewhere) can't be compared: trust the size
+    const same = there && there.bytes === size &&
+      (!/^[0-9a-f]{32}$/i.test(there.etag ?? '') || there.etag.toLowerCase() === await md5(f.full));
+    if (same) { skipped += 1; continue; }
+    if (!dry) await s3.put(id, f.rel, createReadStream(f.full), contentTypeFor(f.rel));
+    sent += 1; mine += 1; bytes += size;
   }
   const folder = await folderOf(id);
   console.log(`${id}${folder ? ` (${folder}/)` : ''}: ${mine ? `${dry ? 'would send' : 'sent'} ${mine} file(s)` : 'already in the bucket'}`);
 }
 const mb = (bytes / 1024 / 1024).toFixed(1);
-console.log(`\n${dry ? 'Would copy' : 'Copied and verified'} ${sent} file(s), ${mb} MB. ${skipped} already verified, ${failed} failed.`);
-if (failed) process.exitCode = 1;
+console.log(`\n${dry ? 'Would send' : 'Sent'} ${sent} file(s), ${mb} MB; ${skipped} already there.`);
