@@ -24,7 +24,7 @@ import '../tour/viewer.css';
 import {
   liveViewpoints, subscribeViewpoints, exportViewpoints, poseWaypoint,
   newSessionViewpoint, updateSessionViewpoint, removeSessionViewpoint,
-  appendWaypoint, removeWaypointFrom, setWaypointAt
+  appendWaypoint, removeWaypointFrom, setWaypointAt, insertWaypointAfter
 } from './viewpoints';
 import {
   hotspotsFor, addHotspot, updateHotspot, removeHotspot,
@@ -68,7 +68,7 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
   // between two views, where no flight is running for the director to abort.
   const tourRef = useRef<ReturnType<typeof createTour> | null>(null);
 
-  const { play, stop } = useCameraDirector({
+  const { play, stop, preview, seek } = useCameraDirector({
     onArrive: () => walkerRef.current?.adoptCameraOrientation(),
     onInput: () => tourRef.current?.cancel()
   });
@@ -299,9 +299,9 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
     const yaw = () => walkerRef.current?.yaw?.() ?? 0;
     // a view's picture, with the space's colour on it as visitors see it. At most 640 px wide
     // (2026-12-03): the whole canvas made ~300 KB pictures that ride in every save of the space.
-    const snapshot = () => {
+    const snapshot = (maxWidth = 640) => {
       try {
-        const src = gl.domElement, k = Math.min(1, 640 / src.width);
+        const src = gl.domElement, k = Math.min(1, maxWidth / src.width);
         const c = document.createElement('canvas');
         c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
         const g = c.getContext('2d')!;
@@ -337,6 +337,14 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
         updateSessionViewpoint(mgr.activeId, id, { path: [poseWaypoint(camera)], thumb: snapshot() }),
       appendWpTo: (id) => appendWaypoint(mgr.activeId, id, camera),
       removeWpFrom: (id, i) => removeWaypointFrom(mgr.activeId, id, i),
+      insertWpAfter: (id, i) => insertWaypointAfter(mgr.activeId, id, i, camera),
+      previewTrack: (vp, from, onTick, onDone) => {
+        tourRef.current?.cancel();
+        setFlying(true); // the walker steps aside, as for a flight
+        preview(vp, { from, onTick, onDone: (arrived) => { setFlying(false); onDone(arrived); } });
+      },
+      pauseTrack: () => { stop(); setFlying(false); },
+      seekTrack: (vp, u) => { tourRef.current?.cancel(); seek(vp, u); setFlying(false); },
       setWpTo: (id, i) => {
         setWaypointAt(mgr.activeId, id, i, camera);
         // the last waypoint is where the view arrives: its thumbnail follows it
@@ -435,7 +443,7 @@ function Stage({ onState, viewerMode, onDowngrade }: StageProps) {
         playViewport({ id: `go-${id}`, label: h.label, seconds: 2, path: [{ pos: [stand.x, stand.y, stand.z], look: [at.x, at.y, at.z] }] });
       }
     };
-  }, [camera, gl, scene, mgr.activeId, mgr.renderer, playViewport, playSequence, stop]);
+  }, [camera, gl, scene, mgr.activeId, mgr.renderer, playViewport, playSequence, stop, preview, seek]);
 
   useEffect(() => {
     onState({
@@ -526,7 +534,7 @@ function HotspotProjector({ sceneId, ready }: { sceneId: string; ready: boolean 
 
 /** `property` is set on /studio/<property>: the editor works inside that
  *  client's spaces only (scenes.ts scopeToProperty, called before mount). */
-export default function App({ property }: { property?: Property } = {}) {
+export default function App({ property, previewOnly = false }: { property?: Property; previewOnly?: boolean } = {}) {
   const [state, setState] = useState<ViewerState | null>(null);
   const [isTouch] = useState(() => isTouchDevice());
   const editing = editorActive();
@@ -569,6 +577,7 @@ export default function App({ property }: { property?: Property } = {}) {
     const conf = SCENE_BY_ID[firstScene()];
     return (
       <div className="app-root">
+        <div className="vw" data-gate="">
         <div className="vw-enter">
           <div className="vw-enter-in">
             <p className="vw-enter-brand">Virtual tour</p>
@@ -579,7 +588,8 @@ export default function App({ property }: { property?: Property } = {}) {
             </p>
           </div>
         </div>
-        <EnquiryPanel sceneId={firstScene()} sceneName={conf?.name} whatsapp={uiConfig.whatsapp} enquiries={uiConfig.enquiries !== false} />
+        <EnquiryPanel sceneId={firstScene()} sceneName={conf?.name} whatsapp={uiConfig.whatsapp} enquiries={uiConfig.enquiries !== false} preview={editing || previewOnly} />
+        </div>
       </div>
     );
   }
@@ -610,6 +620,7 @@ export default function App({ property }: { property?: Property } = {}) {
           isTouch={isTouch}
           autoStart={previewing}
           tour={previewing}
+          previewOnly={previewOnly}
         />
       )}
 

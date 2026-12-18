@@ -6,7 +6,7 @@ import { tourSpaces, visibleScenes, dayNightPair, sameTimeOfDay, SCENE_BY_ID, is
 import { useUiConfig, setUiConfig } from '../../lib/uiConfig';
 import { useNavMode, setVisitorMode, visitorMode } from '../scene/navMode';
 import { zoomOrbit, scaleFlySpeed, walkerCfg } from '../scene/walkerConfig';
-import { bookingFor, sceneHasAudio, subscribeDoc } from '../scene/sceneDoc';
+import { bookingFor, sceneHasAudio, subscribeDoc, shownPictureFor } from '../scene/sceneDoc';
 import { apiUrl, safeUrl, getSiteTables, getSitePreview, getSiteStays, getSiteEvents, conciergeOn, type ConciergeShow, type EventHall, type SiteBooking, type SiteEvents, type SiteStays, type SiteTable, type StayRoom } from '../../lib/api';
 import { livePlaces } from '../booking/booking';
 import { ConciergePanel } from './ConciergePanel';
@@ -40,6 +40,7 @@ interface ViewerProps {
   isTouch: boolean;
   autoStart?: boolean;
   tour?: boolean;
+  previewOnly?: boolean;
 }
 
 /**
@@ -48,9 +49,10 @@ interface ViewerProps {
  * and nothing else until the visitor acts. Reused verbatim as the studio's
  * Preview (with `autoStart` + `tour`).
  */
-export function Viewer({ state, isTouch, autoStart = false, tour = false }: ViewerProps) {
+export function Viewer({ state, isTouch, autoStart = false, tour = false, previewOnly = false }: ViewerProps) {
   const ui = useUiConfig();
   const t = useT();
+  const preview = previewOnly || !isPublicTour();
   const [enteredByUser, setEnteredByUser] = useState(false);
   const [openHs, setOpenHs] = useState<string | null>(null);
   // the last hotspot opened, and in which space: an enquiry reports it
@@ -81,13 +83,14 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
   useEffect(() => {
     if (!pid) { setTables(null); setStays(null); setEvents(null); return; }
     let live = true;
-    const load = isPublicTour()
+    const load = !preview
       ? Promise.all([getSiteTables(pid), getSiteStays(pid), getSiteEvents(pid)])
       : getSitePreview(pid).then((s) => [
         livePlaces<SiteBooking>(s?.site),
         s?.site.stays ?? null, s?.site.events ?? null
       ] as const).catch(() => [[] as SiteBooking[], null, null] as const);
-    conciergeOn(pid).then((yes) => { if (live) setConcierge(yes); });
+    if (preview) setConcierge(false);
+    else conciergeOn(pid).then((yes) => { if (live) setConcierge(yes); });
     load.then(([places, rooms, halls]) => {
       if (!live) return;
       setTables(places.length ? { pid, places } : null);
@@ -95,7 +98,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
       setEvents(halls ? { pid, events: halls } : null);
     });
     return () => { live = false; };
-  }, [pid]);
+  }, [pid, preview]);
   const reserve = (id = '', at = '') => { setOutlet(at); setTableId(id); setSheet('table'); };
   const place = tables?.places.find((b) => (b.outlet ?? '') === outlet) ?? tables?.places[0] ?? null;
   const placeList = tables && tables.places.length > 1 ? tables.places.map((b) => ({ id: b.outlet ?? '', name: b.name || ui.brand })) : undefined;
@@ -129,6 +132,10 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
   const ready = !!state?.ready;
   const failed = !!state?.failed;
   const stalled = useStalled(!!state?.loading, state?.progress ?? 0);
+  // The space's picture (2026-12-18) while there is no room to look at yet: under the start screen
+  // until the room is ready (a scan that never comes keeps it), and under the veil between spaces.
+  const picture = state?.activeId ? apiUrl(shownPictureFor(state.activeId)) : null;
+  const coverOn = !entered ? !ready : !!state?.loading;
   // Once the tour has shown, keep its chrome up through later loads (switching
   // space), and up for a failed space, so the visitor can always pick another.
   const [seenReady, setSeenReady] = useState(false);
@@ -220,9 +227,14 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
   });
 
   return (
-    <div className="vw" data-touch={isTouch ? '' : undefined} data-tour={tour ? '' : undefined}>
+    <div className="vw" data-touch={isTouch ? '' : undefined} data-tour={tour ? '' : undefined} data-gate={entered ? undefined : ''} data-loading={state?.loading ? '' : undefined}>
       {live && <span className="vw-vf" aria-hidden />}
-      {state?.loading && entered && <LoadingGate progress={state.progress} decoding={state.decoding} stalled={stalled} onRetry={state.retry} />}
+      {picture && (
+        // eslint-disable-next-line @next/next/no-img-element -- the space's published picture, shown as it is
+        <img key={picture} className={`vw-cover${coverOn ? '' : ' is-gone'}`} src={picture} alt="" decoding="async"
+          onError={(e) => { e.currentTarget.hidden = true; }} />
+      )}
+      {state?.loading && entered && <LoadingGate progress={state.progress} decoding={state.decoding} stalled={stalled} onRetry={state.retry} pictured={!!picture} />}
       {arrivals > arrived && (
         <div key={arrivals} className="vw-arrive" aria-hidden onAnimationEnd={(e) => { if (e.target === e.currentTarget) setArrived(arrivals); }}>
           <DotVeil arrive />
@@ -264,7 +276,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
           {sheet === 'table' && tables && place && (
             <TableCard key={`${outlet}/${tableId}`} project={tables.pid} booking={place} venue={place.name || ui.brand}
               places={placeList} onPlace={pickPlace}
-              initialTable={tableId} preview={!isPublicTour()} onClose={() => setSheet(null)}
+              initialTable={tableId} preview={preview} onClose={() => setSheet(null)}
               onOpenPlan={(id) => { setTableId(id); setSheet('plan'); }} />
           )}
           {sheet === 'plan' && tables && place && (
@@ -280,7 +292,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
                   </select>
                 )}
                 <TableBooking key={`${outlet}/${tableId}`} project={tables.pid} booking={place} tourSpace={null}
-                  preview={!isPublicTour()} initialTable={tableId}
+                  preview={preview} initialTable={tableId}
                   onView={(tb: SiteTable) => {
                     const vp = state.viewpoints?.find((v) => v.id === tb.view);
                     if (!vp) return;
@@ -292,7 +304,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
           )}
           {sheet === 'room' && stays && (
             <RoomCard key={roomId} project={stays.pid} stays={stays.stays} venue={ui.brand}
-              initialRoom={roomId} preview={!isPublicTour()} onClose={() => setSheet(null)}
+              initialRoom={roomId} preview={preview} onClose={() => setSheet(null)}
               onOpenAll={(id) => { setRoomId(id); setSheet('rooms'); }} />
           )}
           {sheet === 'rooms' && stays && (
@@ -301,7 +313,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
               <div className="vw-reserve tb-host" role="dialog" aria-label={t('Book a room')}>
                 <button className="vw-sheet-x" onClick={() => setSheet(null)} aria-label={t('Close')}>✕</button>
                 <h2>{t('Book a room')}</h2>
-                <RoomBooking key={roomId} project={stays.pid} stays={stays.stays} preview={!isPublicTour()} initialRoom={roomId}
+                <RoomBooking key={roomId} project={stays.pid} stays={stays.stays} preview={preview} initialRoom={roomId}
                   onView={(r: StayRoom) => {
                     // Off to that room's space and view, the way the website's "View in 3D" sends the tour.
                     setSheet(null);
@@ -314,7 +326,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
           {sheet === 'here' && pid && (() => {
             const h = hotspotsFor(state.activeId).find((x) => x.id === hereHs);
             return h ? (
-              <HotspotBookCard key={h.id} project={pid} space={state.activeId} hs={h} preview={!isPublicTour()} onClose={() => setSheet(null)}
+              <HotspotBookCard key={h.id} project={pid} space={state.activeId} hs={h} preview={preview} onClose={() => setSheet(null)}
                 tables={hotspotsFor(state.activeId).filter((x) => x.type === 'table')} />
             ) : null;
           })()}
@@ -324,7 +336,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
               <div className="vw-reserve tb-host" role="dialog" aria-label={t('Plan an event')}>
                 <button className="vw-sheet-x" onClick={() => setSheet(null)} aria-label={t('Close')}>✕</button>
                 <h2>{t('Plan an event')}</h2>
-                <EventBooking key={hallPick || hereHall} project={events.pid} events={events.events} preview={!isPublicTour()} initialHall={hallPick || hereHall}
+                <EventBooking key={hallPick || hereHall} project={events.pid} events={events.events} preview={preview} initialHall={hallPick || hereHall}
                   onView={(h: EventHall) => {
                     // Off to that hall's space and view, the way the website's "View in 3D" sends the tour.
                     setSheet(null);
@@ -339,7 +351,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
             <ConciergePanel project={pid} space={state.activeId} venue={ui.brand} onShow={showPlace} onClose={() => setSheet(null)} />
           )}
           {sheet === 'book' && bookingFor(state.activeId)?.enabled && (
-            <BookingCard booking={bookingFor(state.activeId)!} place={state.activeName} space={state.activeId} onClose={() => setSheet(null)} />
+            <BookingCard booking={bookingFor(state.activeId)!} place={state.activeName} space={state.activeId} preview={preview} onClose={() => setSheet(null)} />
           )}
           {failed && (
             <div className="vw-failed" role="alert">
@@ -399,7 +411,7 @@ export function Viewer({ state, isTouch, autoStart = false, tour = false }: View
       {state?.activeId && (
         <EnquiryPanel sceneId={state.activeId} sceneName={state.activeName}
           hotspot={lastHs?.sceneId === state.activeId ? lastHs : null} whatsapp={ui.whatsapp} enquiries={ui.enquiries !== false}
-          open={sheet === 'ask'} onOpenChange={(o) => setSheet(o ? 'ask' : null)} />
+          preview={preview} open={sheet === 'ask'} onOpenChange={(o) => setSheet(o ? 'ask' : null)} />
       )}
     </div>
   );
@@ -432,11 +444,11 @@ function loadStage(t: ReturnType<typeof useT>, progress: number, decoding?: bool
 }
 
 /** Moving between spaces: the ring, what it is doing, and a way out if it stalls. */
-function LoadingGate({ progress = 0, decoding, stalled, onRetry }: { progress?: number; decoding?: boolean; stalled: boolean; onRetry?: () => void }) {
+function LoadingGate({ progress = 0, decoding, stalled, onRetry, pictured }: { progress?: number; decoding?: boolean; stalled: boolean; onRetry?: () => void; pictured?: boolean }) {
   const t = useT();
   const stage = loadStage(t, progress, decoding);
   return (
-    <div className={`vw-load${stalled ? ' is-stalled' : ''}`} role="status" aria-live="polite">
+    <div className={`vw-load${stalled ? ' is-stalled' : ''}${pictured ? ' has-pic' : ''}`} role="status" aria-live="polite">
       <div className={`vw-load-ring${stage.pct === null ? ' is-spin' : ''}`} style={{ '--p': `${stage.pct ?? 25}` } as React.CSSProperties} />
       <p className="vw-load-txt">{stage.text}{stage.pct !== null && ` ${stage.pct}%`}</p>
       {stalled && (

@@ -96,7 +96,7 @@ export function SiteView({ data, preview = false }: { data: PublicSite; preview?
   // The brand's own words fill in what the site leaves empty.
   const eyebrow = site.hero.eyebrow || info.tagline || '';
   const story = site.story.title || site.story.body ? site.story : info.about ? { title: `About ${name}`, body: info.about } : null;
-  const tourSrc = tour ? `/tour?space=${encodeURIComponent(tour.space)}&embed=1&mono=1&key=${encodeURIComponent(tour.key)}` : null;
+  const tourSrc = tour ? `/tour?space=${encodeURIComponent(tour.space)}&embed=1&mono=1&key=${encodeURIComponent(tour.key)}${preview ? '&preview=site' : ''}` : null;
   const menu = site.menu.items.length ? site.menu : null;
   // More places to eat and drink, each with a menu or a table booking to show
   const dining = (site.dining ?? []).filter((o) => o.menu.items.length || o.booking);
@@ -444,7 +444,7 @@ export function siteBasics(data: PublicSite) {
   const logo = project.theme.logo ? asset(project.theme.logo) : null;
   // black and white only (2026-10-07): the brand's accent no longer colours the website
   const style = {
-    '--ws-serif': fontFamily(project.theme.font),
+    '--ws-serif': fontFamily(site.font ?? project.theme.font),
     '--ws-script': SCRIPT_FONT
   } as React.CSSProperties;
   // A project that takes no enquiries (its features) has no form: its contact details instead.

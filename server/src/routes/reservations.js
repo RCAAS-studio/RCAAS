@@ -30,7 +30,7 @@
  * Guests hear back by email and, where set up, by SMS or WhatsApp (notify.js).
  */
 import express, { Router } from 'express';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { getProperty, getPublishedScene, listPublished } from '../store.js';
@@ -170,6 +170,14 @@ reservationsRouter.get('/:id/events/availability', wrap(async (req, res) => {
   res.json(eventCalendar(await readReservations(b.p.id), b.cfg, nowIn(b.cfg.timezone).date));
 }));
 
+reservationsRouter.get('/:id/preview/events/availability', requireEditorSession, wrap(async (req, res) => {
+  const p = await visibleProject(req, res);
+  if (!p) return;
+  const cfg = liveEvents(cleanSite((await readSite(p.id))?.draft, p.id));
+  if (!cfg) return res.status(404).json(NO_EVENTS);
+  res.json(eventCalendar(await readReservations(p.id), cfg, nowIn(cfg.timezone).date));
+}));
+
 const rateLimited = rateLimiter(Number(process.env.RESERVE_RATE_MAX) || 5); // per IP; tests raise it
 const MIN_FILL_TIME_MS = 1200;
 const LIMITS = { name: 100, phone: 30, email: 200, notes: 500 };
@@ -193,7 +201,18 @@ function guestFrom(req, res) {
   if (!guest.name || !guest.phone) { res.status(400).json({ error: 'Add your name and phone, so we can confirm.' }); return null; }
   if (!validPhone(guest.phone)) { res.status(400).json({ error: PHONE_WRONG }); return null; }
   if (guest.email && !validEmail(guest.email)) { res.status(400).json({ error: 'That email address doesn’t look right.' }); return null; }
+  if (typeof body.submissionId === 'string' && /^[a-f0-9]{32}$/.test(body.submissionId)) {
+    // The random browser ID plus the exact request distinguish retries from later bookings.
+    const fields = Object.fromEntries(Object.keys(body).sort().map(k => [k, body[k]]));
+    guest.submissionKey = createHash('sha256').update(req.path).update(JSON.stringify(fields)).digest('hex');
+  }
   return { body, guest };
+}
+
+function rejectDuplicate(list, guest) {
+  if (guest.submissionKey && list.some(r => r.submissionKey === guest.submissionKey)) {
+    throw Object.assign(new Error('This request has already been received. Please wait for the venue to respond.'), { status: 409 });
+  }
 }
 
 /** Tell the project's people about a new request, after the guest has their answer; the result is kept on the booking. */
@@ -235,6 +254,7 @@ reservationsRouter.post('/:id/reservations', wrap(async (req, res) => {
   if (chosen && chosen.seats < party) return res.status(400).json({ error: `${chosen.label || 'That table'} seats ${chosen.seats}. Pick a bigger one.` });
 
   const r = await withReservations(p.id, (list) => {
+    rejectDuplicate(list, guest);
     const here = atOutlet(list, outlet);
     const table = any ? bestTable(here, cfg, party, date, time) : tableFree(here, cfg, chosen.id, date, time) ? chosen : null;
     if (!table) return null;
@@ -268,6 +288,7 @@ reservationsRouter.post('/:id/stays', wrap(async (req, res) => {
   const nights = nightsOf(stay.checkin, stay.checkout).length;
 
   const r = await withReservations(p.id, (list) => {
+    rejectDuplicate(list, guest);
     if (roomsFree(list, room, stay.checkin, stay.checkout) < rooms) return null;
     const made = newReservation({
       kind: 'stay', room: room.id, roomLabel: room.label, rooms, checkin: stay.checkin, checkout: stay.checkout, nights,
@@ -301,6 +322,7 @@ reservationsRouter.post('/:id/events', wrap(async (req, res) => {
   if (problem) return res.status(400).json({ error: problem });
 
   const r = await withReservations(p.id, (list) => {
+    rejectDuplicate(list, guest);
     if (!hallFree(list, hall.id, ask.date, ask.session)) return null;
     const made = newReservation(withUploadKey({
       kind: 'event', hall: hall.id, hallLabel: hall.label, date: ask.date, time: '', session: ask.session,
@@ -470,6 +492,7 @@ reservationsRouter.post('/:id/requests', wrap(async (req, res) => {
 
   const pl = hs.payload ?? {};
   const r = await withReservations(p.id, (list) => {
+    rejectDuplicate(list, guest);
     // checked in the queue: two guests can't both get the same table at the same time, or the same hall for the same part of a day
     if (hs.type === 'table' && !tableFree(heldTables(list, snap.id), hours, hs.id, date, when.time)) return null;
     if (hs.type === 'hall' && !hallHotspotFree(list, snap.id, hs.id, date, when.session)) return null;
@@ -549,6 +572,7 @@ reservationsRouter.post('/:id/waitlist', wrap(async (req, res) => {
     entry = { of: 'table', date, time, party, ...(outlet ? { outlet, outletName: cfg.name } : {}) };
   }
   const w = await withReservations(p.id, (list) => {
+    rejectDuplicate(list, guest);
     const made = newReservation({ kind: 'wait', ...entry, ...guest, status: 'waiting' });
     list.push(made);
     return made;
@@ -556,7 +580,7 @@ reservationsRouter.post('/:id/waitlist', wrap(async (req, res) => {
   res.status(201).json({ ok: true, id: w.id });
 }));
 
-const noIp = ({ ip, uploadKey, uploadUntil, ...r }) => r;
+const noIp = ({ ip, uploadKey, uploadUntil, submissionKey, ...r }) => r;
 
 /** What a waiting guest is told when a place may have opened up: by text, and by email if they left one. */
 function tellWaiter(p, w) {
@@ -591,7 +615,10 @@ reservationsRouter.get('/:id/reservations', requireEditorSession, wrap(async (re
   const events = published?.events ?? null;
   const dining = published?.dining ?? [];
   const list = (await readReservations(p.id)).map(noIp).sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
-  res.json({ reservations: list, booking, stays, events, dining, hotspots: await bookableHotspots(p.id), today: nowIn(booking?.timezone || stays?.timezone || events?.timezone || 'Asia/Kathmandu').date });
+  const timezones = [booking?.timezone, stays?.timezone, events?.timezone, ...dining.map(o => o.booking?.timezone), 'Asia/Kathmandu'].filter(Boolean);
+  const datesByZone = Object.fromEntries([...new Set(timezones)].map(zone => [zone, nowIn(zone).date]));
+  const timezone = (booking?.on && booking.timezone) || (stays?.on && stays.timezone) || (events?.on && events.timezone) || 'Asia/Kathmandu';
+  res.set('Cache-Control', 'private, no-store').json({ reservations: list, booking, stays, events, dining, hotspots: await bookableHotspots(p.id), today: datesByZone[timezone], datesByZone });
 }));
 
 /** The project's published room, hall and table hotspots, for "Mark as booked". */

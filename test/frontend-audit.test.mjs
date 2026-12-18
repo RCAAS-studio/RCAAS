@@ -90,3 +90,45 @@ test('the frontend sends the loaded revision and does not advance it after a con
   assert.equal(sent.get('If-None-Match'), '*');
   assert.equal(sent.get('Content-Type'), 'application/json');
 });
+
+test('a camera track picture is uploaded as an image, not with a JSON type joined to it', async t => {
+  // 2026-12-18: request() kept its default 'Content-Type' beside the caller's lower-cased
+  // 'content-type', so fetch sent "application/json, image/jpeg" and the API refused every
+  // track picture (400): no space with a new camera track could be saved.
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url: String(url), options });
+    const body = String(url).endsWith('/track-preview') ? { thumb: '/api/assets/ast_preview_fixture/preview.jpeg' } : {};
+    return new Response(JSON.stringify(body), { status: 200 });
+  });
+  await saveScene('audit-preview', { tracks: [{ id: 't1', thumb: 'data:image/jpeg;base64,/9j/4AAQ' }] });
+  const preview = calls.find((c) => c.url.endsWith('/track-preview'));
+  assert.equal(new Headers(preview.options.headers).get('content-type'), 'image/jpeg');
+  const saved = calls.at(-1);
+  assert.equal(new Headers(saved.options.headers).get('content-type'), 'application/json');
+  assert.equal(JSON.parse(saved.options.body).tracks[0].thumb, '/api/assets/ast_preview_fixture/preview.jpeg');
+});
+
+test('a space picture goes up as a file before the save, once per distinct image, never inline (2026-12-18)', async t => {
+  const calls = [];
+  let n = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url: String(url), options });
+    const body = String(url).endsWith('/track-preview') ? { thumb: `/api/assets/ast_preview_fixture${++n}/preview.jpg` } : {};
+    return new Response(JSON.stringify(body), { status: 200 });
+  });
+  const same = 'data:image/jpeg;base64,/9j/4AAQ';
+  await saveScene('audit-picture', { thumb: same, tracks: [{ id: 't1', thumb: same }, { id: 't2', thumb: '/api/assets/ast_preview_old/preview.jpg' }] });
+  const previews = calls.filter((c) => c.url.endsWith('/track-preview'));
+  assert.equal(previews.length, 1, 'the same picture is sent once, for the track and the space');
+  const saved = JSON.parse(calls.at(-1).options.body);
+  assert.equal(saved.thumb, '/api/assets/ast_preview_fixture1/preview.jpg');
+  assert.equal(saved.tracks[0].thumb, saved.thumb);
+  assert.equal(saved.tracks[1].thumb, '/api/assets/ast_preview_old/preview.jpg', 'an uploaded one is left alone');
+  assert.ok(!calls.at(-1).options.body.includes('data:image'), 'nothing inline reaches the scene save');
+
+  calls.length = 0;
+  await saveScene('audit-picture', { thumb: null, tracks: [] });
+  assert.equal(calls.length, 1, 'no picture, no upload');
+  assert.equal(JSON.parse(calls[0].options.body).thumb, null, 'automatic is saved as null');
+});

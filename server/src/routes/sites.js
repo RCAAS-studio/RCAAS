@@ -22,7 +22,7 @@ import { Readable } from 'stream';
 import { randomUUID } from 'node:crypto';
 import * as docs from '../docStore.js';
 import * as storage from '../storage.js';
-import { getProperty, getPublishedScene, getEmbed, listScenes, listPublished } from '../store.js';
+import { BRAND_FONTS, getProperty, getPublishedScene, getEmbed, listScenes, listPublished } from '../store.js';
 import { requireEditorSession } from '../middleware/auth.js';
 import { visibleProject } from '../middleware/projectAccess.js';
 import { imageKind, imageSize } from './assets.js';
@@ -99,6 +99,7 @@ export function cleanSite(d, pid) {
   d = d && typeof d === 'object' ? d : {};
   return {
     style: STYLES.includes(d.style) ? d.style : STYLES[0],
+    ...(BRAND_FONTS.includes(d.font) ? { font: d.font } : {}),
     hero: { eyebrow: s(d.hero?.eyebrow, 80), title: s(d.hero?.title, 120), lede: s(d.hero?.lede, 400), space: id(d.hero?.space), image: img(d.hero?.image) },
     facts: list(d.facts, 6, (f) => ({ n: s(f?.n, 20), k: s(f?.k, 60) })).filter((f) => f.n || f.k),
     story: { title: s(d.story?.title, 120), body: s(d.story?.body, 2000) },
@@ -326,7 +327,7 @@ async function renderSite(p, site, publishedAt) {
     tour: tour && embed ? {
       space: tour.id, title: tour.title, key: embedKey(tour.id, embed.version),
       // its picture for link previews, when it has one (scenes.js galleryRouter)
-      thumb: tour.tracks?.some((t) => t.thumb) ? `/api/gallery/${tour.id}/thumb.jpg?v=${tour.publishedVersion}` : null
+      thumb: tour.thumb || tour.tracks?.some((t) => t.thumb) ? `/api/gallery/${tour.id}/thumb.jpg?v=${tour.publishedVersion}` : null
     } : null,
     plan,
     // What search engines are told the place is (schema.org), from what it offers, booked online or not

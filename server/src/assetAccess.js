@@ -40,13 +40,19 @@ export const assetGraph = () => withWriteLock('documents', async () => {
     // Branding is already returned by the public /properties/:id/theme endpoint.
     mergeAssetReferences(publicFiles, assetReferences(property.theme));
   }
+  const live = new Set(); // projects with a published space
   for (const [key, scene] of scenes) {
     const id = key.split('@')[0], draft = scenes.get(id);
     add('scene', key, scene, { propertyId: draft?.propertyId ?? scene.propertyId ?? null, ownerId: draft?.ownerId ?? scene.ownerId ?? null });
     if (!key.includes('@') && scene.status === 'published' && Number.isInteger(scene.publishedVersion)) {
       const snapshot = scenes.get(`${key}@${scene.publishedVersion}`);
-      if (snapshot) mergeAssetReferences(publicFiles, assetReferences(snapshot));
+      if (snapshot) { mergeAssetReferences(publicFiles, assetReferences(snapshot)); if (scene.propertyId) live.add(scene.propertyId); }
     }
+  }
+  // A project's uploaded cover (2026-12-18) is public once the project shows on the public
+  // tours page, i.e. has a published space; before that only its team can read it.
+  for (const [id, property] of properties) {
+    if (live.has(id) && property.cover?.image) mergeAssetReferences(publicFiles, assetReferences(property.cover.image));
   }
   for (const [id, site] of sites) {
     add('website', id, site, { propertyId: id });

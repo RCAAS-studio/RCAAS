@@ -80,6 +80,7 @@ export async function staleReason(session) {
 
 /** Blocks the request unless it carries a valid editor session cookie. */
 export function requireEditorSession(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Sign in to the editor first.' });
   staleReason(session).then((why) => {
@@ -94,6 +95,7 @@ export function requireEditorSession(req, res, next) {
  *  in role never waits out an old cookie. The legacy passwordless session
  *  (no `sub`) has always had full access and stays admin. */
 export async function requireAdmin(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
   try {
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Sign in to the editor first.' });

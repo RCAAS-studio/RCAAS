@@ -1,0 +1,13 @@
+{
+  "project": { "id": "synthetic-hotel", "title": "Synthetic hotel", "theme": {}, "features": { "enquiries": true, "reservations": true } },
+  "site": {
+    "style": "classic",
+    "hero": { "title": "Published synthetic hotel", "eyebrow": "Synthetic example", "lede": "A test website for local verification.", "image": "", "space": "" },
+    "facts": [], "story": { "title": "Our story", "body": "Synthetic content." }, "rooms": [], "plan": false, "gallery": [],
+    "menu": { "title": "", "note": "", "items": [] }, "dining": [], "offers": [], "faq": [], "contact": { "title": "Get in touch", "body": "" },
+    "booking": { "on": false, "plan": "", "tables": [], "first": "09:00", "last": "21:00", "slot": 30, "stay": 90, "days": 30, "maxParty": 8, "closed": [], "timezone": "Asia/Kathmandu", "note": "" },
+    "stays": { "on": false, "plan": "", "rooms": [], "checkin": "14:00", "checkout": "11:00", "days": 30, "minNights": 1, "maxNights": 7, "maxGuests": 8, "timezone": "Asia/Kathmandu", "note": "" },
+    "events": { "on": true, "halls": [{ "id": "hall", "label": "Synthetic hall", "seated": 100, "standing": 120, "area": "", "features": "", "image": "", "space": "", "view": "" }], "kinds": ["Meeting"], "days": 90, "timezone": "Asia/Kathmandu", "note": "" }
+  },
+  "tour": null, "plan": null, "spaces": [], "publishedAt": "2026-12-01T00:00:00Z"
+}

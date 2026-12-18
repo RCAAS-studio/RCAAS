@@ -24,6 +24,8 @@ import { SceneTree, Filmstrip } from './editor/SceneTree';
 import { HotspotInspector } from './editor/HotspotInspector';
 import { ColliderInspector } from './editor/ColliderInspector';
 import { TrackInspector } from './editor/TrackInspector';
+import { TrackTimeline } from './editor/TrackTimeline';
+import { HotspotGroupInspector, togglePicked } from './editor/HotspotGroupInspector';
 import { WorldInspector } from './editor/SceneInspector';
 import { CopyToSpaces } from './editor/DraftControls';
 import { TopBar, LeaveGuard } from './editor/EditorTopBar';
@@ -38,8 +40,12 @@ export function EditorShell({ state, property, onPreview }: {
 }) {
   const [pane, setPane] = useState<'scene' | 'look'>('scene');
   const [sel, setSel] = useState<Selection | null>(null);
+  // hotspots selected together (2026-12-18): two or more; one is plain `sel`
+  const [picked, setPicked] = useState<string[]>([]);
   const [pose, setPose] = useState<Pose | null>(null);
   const [uploaderOpen, setUploaderOpen] = useState(false);
+  // Below 1100 px the hierarchy is hidden to give the view room; the top bar's Layers button shows it.
+  const [treeOpen, setTreeOpen] = useState(false);
   const [editTick, bump] = useReducer((n) => n + 1, 0);
   useUiConfig();
 
@@ -80,6 +86,17 @@ export function EditorShell({ state, property, onPreview }: {
       || collidersFor(state.activeId).some((c) => c.id === sel.id);
     if (!inTracks && !inHs) setSel(null);
   }, [state, sel, editTick]);
+  // anything selected on its own (H, a box clicked in the view, a track tile) ends a group
+  useEffect(() => { if (sel) setPicked([]); }, [sel]);
+  // a group keeps only hotspots that still exist (deleted, undone, or another space opened)
+  useEffect(() => {
+    if (!picked.length) return;
+    const ids = new Set(state ? hotspotsFor(state.activeId).map((h) => h.id) : []);
+    const kept = picked.filter((id) => ids.has(id));
+    if (kept.length === picked.length) return;
+    if (kept.length > 1) setPicked(kept);
+    else { setPicked([]); if (kept[0]) setSel({ type: 'hotspot', id: kept[0] }); }
+  }, [state, picked, editTick]);
 
   // The view's move arrows follow the selected hotspot or collision box; the model's
   // own gizmo steps aside so the two sets of handles never overlap.
@@ -102,7 +119,7 @@ export function EditorShell({ state, property, onPreview }: {
 
   // Esc (outside a text box) goes back to the Scene/Look panes.
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !isTypingTarget(e.target)) setSel(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !isTypingTarget(e.target)) { setSel(null); setPicked([]); } };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, []);
@@ -117,6 +134,13 @@ export function EditorShell({ state, property, onPreview }: {
   const selHotspot = sel?.type === 'hotspot' ? hotspots.find((h) => h.id === sel.id) : null;
   const selTrack = sel?.type === 'track' ? tracks.find((t) => t.id === sel.id) : null;
   const selCollider = sel?.type === 'collider' ? colliders.find((c) => c.id === sel.id) : null;
+
+  const togglePick = (id: string) => {
+    const next = togglePicked(picked, sel?.type === 'hotspot' ? sel.id : null, id);
+    setPicked(next.picked);
+    setSel(next.selected ? { type: 'hotspot', id: next.selected } : null);
+  };
+  const choose = (s: Selection | null) => { setPicked([]); setSel(s); };
 
   const addTrack = () => {
     const v = ed.newViewFromPose(`Track ${tracks.length + 1}`);
@@ -133,9 +157,10 @@ export function EditorShell({ state, property, onPreview }: {
   };
 
   return (
-    <div className="ed2">
+    <div className={`ed2 ${treeOpen ? 'is-tree-open' : ''}`}>
       <LeaveGuard dirty={dirty} />
-      <TopBar key={state.activeId} onPreview={onPreview} onMeasure={() => setMeasuring(true)} sceneId={state.activeId} property={property} />
+      <TopBar key={state.activeId} onPreview={onPreview} onMeasure={() => setMeasuring(true)} sceneId={state.activeId} property={property}
+        treeOpen={treeOpen} onTree={() => setTreeOpen((v) => !v)} />
       {measuring && (
         <MeasureTool
           editor={state.editor} unitScale={walkerCfg.unitScale || 1} onClose={closeMeasure}
@@ -146,7 +171,8 @@ export function EditorShell({ state, property, onPreview }: {
 
       <SceneTree
         state={state} tracks={tracks} hotspots={hotspots} colliders={colliders} sel={sel}
-        onSelect={(s) => { setSel(s); if (!s) setPane('scene'); }} onAddTrack={addTrack} onAddHotspot={addHotspot}
+        onSelect={(s) => { choose(s); if (!s) setPane('scene'); }} onAddTrack={addTrack} onAddHotspot={addHotspot}
+        picked={picked} onTogglePick={togglePick}
         onAddCollider={() => setSel({ type: 'collider', id: ed.addCollider().id })}
         onNewSpace={() => setUploaderOpen(true)} onRename={doRename}
         onCopy={hotspots.length || tracks.length ? () => setCopying(true) : undefined}
@@ -162,12 +188,15 @@ export function EditorShell({ state, property, onPreview }: {
       )}
 
       <div className="ed2-inspector">
-        {sel && (
+        {(sel || picked.length > 1) && (
           <div className="ed2-row">
-            <button onClick={() => setSel(null)} title="Esc">← Back to scene</button>
+            <button onClick={() => choose(null)} title="Esc">← Back to scene</button>
           </div>
         )}
-        {selHotspot ? (
+        {picked.length > 1 ? (
+          <HotspotGroupInspector sceneId={state.activeId} ids={picked} onPick={(id) => choose({ type: 'hotspot', id })}
+            onClear={() => setPicked([])} onDuplicated={(ids) => { setPicked(ids.length > 1 ? ids : []); if (ids.length === 1) setSel({ type: 'hotspot', id: ids[0] }); }} />
+        ) : selHotspot ? (
           <HotspotInspector
             ed={ed} hs={selHotspot} activeId={state.activeId} onAddTable={() => {
               // the next table starts with this one's seats: a room's tables are mostly one size
@@ -210,19 +239,21 @@ export function EditorShell({ state, property, onPreview }: {
         onSelect={(id) => setSel({ type: 'track', id })}
         onPlay={(vp) => ed.play(vp)}
         onAdd={addTrack}
-      />
+        timeline={selTrack ? <TrackTimeline ed={ed} track={selTrack} sceneId={state.activeId} /> : undefined}
+      >
+        <div className="ed2-hint-strip">
+          drag to look · <b>WASD</b> move · <b>H</b> hotspot at the dot · <b>N</b> fly · <ShortcutSheet />
+        </div>
+      </Filmstrip>
 
       <HotspotMarkers
-        sceneId={state.activeId} mode="edit" selId={selHotspot?.id}
+        sceneId={state.activeId} mode="edit" selId={selHotspot?.id} selIds={picked}
         moveId={state.ready && !state.loading && !state.flying && hotspotMove.sceneId === state.activeId && hotspotMove.enabled ? hotspotMove.id ?? undefined : undefined}
         moveDragging={hotspotMove.dragging}
-        onSelect={(id) => setSel({ type: 'hotspot', id })}
+        onSelect={(id, additive) => (additive ? togglePick(id) : choose({ type: 'hotspot', id }))}
       />
 
       <div className="ed2-aim" aria-hidden />
-      <div className="ed2-hint-strip">
-        drag 3D to look · <b>WASD</b> move · <b>H</b> hotspot where the dot is · <b>N</b> fly · scroll = dolly · <ShortcutSheet />
-      </div>
     </div>
   );
 }

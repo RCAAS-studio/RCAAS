@@ -24,7 +24,7 @@ async function sendDraft(sceneId: string) {
   // made while fetch is pending cannot be incorrectly marked saved.
   const sent = structuredClone(sceneDocFor(sceneId));
   const saved = await saveScene(sceneId, sent);
-  markSaved(sceneId, sent, saved?.tracks);
+  markSaved(sceneId, sent, saved?.tracks, saved?.thumb);
   return sent;
 }
 

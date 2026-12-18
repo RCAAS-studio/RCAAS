@@ -65,7 +65,7 @@ export function RoomBooking({ project, stays, tour = false, preview = false, ini
   const [room, setRoom] = useState(initialRoom);
   const [side, setSide] = useState<'rooms' | 'plan'>('rooms');
   const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '', website: '' });
-  const [renderedAt] = useState(() => Date.now());
+  const [renderedAt, setRenderedAt] = useState(() => Date.now());
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ label: string; rooms: number; checkin: string; checkout: string; guests: number; email: boolean } | null>(null);
@@ -199,7 +199,7 @@ export function RoomBooking({ project, stays, tour = false, preview = false, ini
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ready || !chosen || preview) return;
+    if (sending || !ready || !chosen || preview) return;
     if (!form.name.trim() || !form.phone.trim()) return setError('Add your name and phone, so we can confirm.');
     const problem = contactProblem(form);
     if (problem) return setError(problem);
@@ -243,11 +243,12 @@ export function RoomBooking({ project, stays, tour = false, preview = false, ini
             <h3>Request sent</h3>
             <p>{done.rooms > 1 ? `${done.rooms} × ${done.label}` : done.label}, {shortDay(done.checkin)} to {shortDay(done.checkout)}, {plural(nightsBetween(done.checkin, done.checkout), 'night')}, for {done.guests}.</p>
             <p className="tb-dim">We&apos;ll confirm by phone{done.email ? ' or email' : ''} shortly. Nothing is booked until we do.</p>
-            <button type="button" className="tb-ghost" onClick={() => setDone(null)}>Book another room</button>
+            <button type="button" className="tb-ghost" onClick={() => { setRenderedAt(Date.now()); setDone(null); }}>Book another room</button>
           </div>
         ) : (
           <>
             <Step n={1} done={nights >= 1} title={checkin && !checkout ? 'Check-out' : 'Dates'} />
+            <p className="tb-dim tb-fine">Venue time zone · {stays.timezone}</p>
             <div className="rb-cal" onPointerLeave={() => setHoverDay('')}>
               <div className="rb-cal-head">
                 <button type="button" aria-label="Previous month" disabled={!month || month <= firstMonth} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>

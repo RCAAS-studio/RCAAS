@@ -50,7 +50,9 @@ export async function listScenes() {
     night: s.night ?? null,
     // Multi-building and multi-floor sites (2026-09-28): where in the site this space is.
     building: typeof s.building === 'string' ? s.building.slice(0, 60) : '',
-    floor: typeof s.floor === 'string' ? s.floor.slice(0, 60) : ''
+    floor: typeof s.floor === 'string' ? s.floor.slice(0, 60) : '',
+    // the draft's chosen picture (2026-12-18), for the studio's cards; visitors get the published one
+    thumb: typeof s.thumb === 'string' ? s.thumb : null
   }));
 }
 
@@ -155,7 +157,9 @@ export function publishChecks(doc) {
       'so phones wait a long time or run out of memory. For a large space, upload the Lixel Studio LCC export instead: it streams.'
     );
   }
-  if (!doc.tracks?.length) warnings.push('No camera tracks, so the tour bar has no views to fly to and the space has no picture in the gallery.');
+  // a space can have its own picture (2026-12-18), so no track no longer means no picture
+  if (!doc.tracks?.length) warnings.push(doc.thumb ? 'No camera tracks, so the tour bar has no views to fly to.'
+    : 'No camera tracks and no picture, so the tour bar has no views to fly to and the space shows a placeholder in the gallery. Add a track, or choose a picture under Scene panel → Picture.');
 
   // §6.3: spoken content needs a text equivalent for the visitor who never unmutes.
   for (const h of doc.hotspots ?? []) {
@@ -381,6 +385,19 @@ export const setPropertyKind = serialized('documents', async (id, kind) => {
   const p = await getProperty(id);
   if (!p) return null;
   const next = { ...p, kind };
+  await docs.put('properties', id, next);
+  return next;
+});
+
+/** The project's cover (2026-12-18): an uploaded picture (`image`, an ast_cover_ asset path) or
+ *  one of its spaces' pictures (`space`), centred at x, y (0–1, CSS object-position). None (the
+ *  field absent, as on every project from before): the first open space's picture, as before.
+ *  The route checks what it may point at; the old picture is never deleted. */
+export const setPropertyCover = serialized('documents', async (id, cover) => {
+  const p = await getProperty(id);
+  if (!p) return null;
+  const { cover: _old, ...rest } = p;
+  const next = cover ? { ...rest, cover } : rest;
   await docs.put('properties', id, next);
   return next;
 });
@@ -690,7 +707,7 @@ export async function listPublished() {
       version: snap.publishedVersion,
       trackCount: snap.tracks?.length ?? 0,
       // A link, not the data URL: lists stay small, and link previews need a real image.
-      thumb: snap.tracks?.some((t) => t.thumb) ? `/api/gallery/${id}/thumb.jpg?v=${snap.publishedVersion}` : null,
+      thumb: snap.thumb || snap.tracks?.some((t) => t.thumb) ? `/api/gallery/${id}/thumb.jpg?v=${snap.publishedVersion}` : null,
       propertyId: snap.propertyId ?? null,
       night: snap.night ?? null,
       // what kind of space (lcc2 splat, glb model, video360, image360) and which scan it shows
