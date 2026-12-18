@@ -13,17 +13,17 @@ import './tours.css';
  * dark like the tour itself, the newest project as a spotlight, the rest as picture cards.
  */
 
-async function load(): Promise<{ projects: GalleryProject[]; sites: Set<string> }> {
-  const get = async <T,>(path: string): Promise<T[]> => {
+async function load(): Promise<{ projects: GalleryProject[] | null; sites: Set<string> }> {
+  const get = async <T,>(path: string): Promise<T[] | null> => {
     try {
       const r = await fetch(`${SERVER_API_URL}${path}`, { cache: 'no-store' });
-      return r.ok ? await r.json() : [];
+      return r.ok ? await r.json() : null;
     } catch {
-      return [];
+      return null;
     }
   };
   const [projects, sites] = await Promise.all([get<GalleryProject>('/api/gallery/projects'), get<{ id: string }>('/api/sites')]);
-  return { projects, sites: new Set(sites.map((s) => s.id)) };
+  return { projects, sites: new Set((sites ?? []).map((s) => s.id)) };
 }
 
 const home = TOURS_HOST ? `${HOSTS.tours!.origin}/` : `${SITE_URL}/t`;
@@ -48,14 +48,18 @@ const Arrow = () => (
   </svg>
 );
 
-export default async function ToursHome() {
+export default async function ToursHome({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   await connection();
-  const { projects, sites } = await load();
+  const { projects: loaded, sites } = await load();
+  const projects = loaded ?? [];
+  const { q } = await searchParams;
+  const query = (typeof q === 'string' ? q : '').trim().slice(0, 100);
+  const matching = query ? projects.filter(p => [p.title, p.line, KIND[p.kind ?? ''], ...p.spaces.map(s => s.title)].some(s => s?.toLowerCase().includes(query.toLowerCase()))) : projects;
   const live = projects.filter((p) => openSpaces(p).length);
   const spaces = live.reduce((n, p) => n + openSpaces(p).length, 0);
   // the newest project visitors can open leads; the rest follow in the API's order (newest first)
-  const featured = live[0];
-  const rest = projects.filter((p) => p !== featured);
+  const featured = matching.find(p => openSpaces(p).length);
+  const rest = matching.filter((p) => p !== featured);
   const stack = live.filter((p) => p.cover).slice(0, 3);
 
   return (
@@ -107,7 +111,7 @@ export default async function ToursHome() {
               {stack.map((p, i) => (
                 <a key={p.id} href={hrefOf(p)} tabIndex={-1} style={{ '--d': `${300 + i * 120}ms` } as React.CSSProperties}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={apiUrl(p.cover)!} alt="" />
+                  <img src={apiUrl(p.cover)!} alt="" style={{ objectPosition: p.coverPos ?? undefined }} />
                   <span className="tg-vf" />
                   <span className="tg-stack-cap">
                     <small>{(p.kind && KIND[p.kind]) || 'Live tour'}</small>
@@ -129,13 +133,26 @@ export default async function ToursHome() {
           <p className="tg-head-aside">Every tour is a real place, captured room by room. Pick one to see its spaces, or walk straight in.</p>
         </div>
 
-        {projects.length === 0 && <p className="tg-empty">No tours are published right now. Come back soon.</p>}
+        {loaded && projects.length > 1 && (
+          <form className="tg-search" action="#tours" role="search" aria-label="Find a project">
+            <label htmlFor="tg-query">Find a project or space</label>
+            <input id="tg-query" name="q" type="search" defaultValue={query} maxLength={100} placeholder="Search by name or type" />
+            <button className="tg-btn" type="submit">Search</button>
+            {query && <a href={home + '#tours'}>Clear search</a>}
+          </form>
+        )}
+        {query && <p className="tg-result">{plural(matching.length, 'project')} matching “{query}”</p>}
+        {!loaded && <p className="tg-empty" role="status">Tours are temporarily unavailable. <a href={home}>Try again</a>.</p>}
+        {loaded && projects.length === 0 && <p className="tg-empty">No tours are published right now. Come back soon.</p>}
+        {loaded && query && matching.length === 0 && <p className="tg-empty">No matching projects. Try a different name or type of place.</p>}
 
         {featured && (
           <article className="tg-spot tg-reveal" aria-label={`Featured: ${featured.title}`}>
             <a className="tg-spot-media" href={hrefOf(featured)} tabIndex={-1} aria-hidden>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {featured.cover && <img src={apiUrl(featured.cover)!} alt="" />}
+              {featured.cover
+                // eslint-disable-next-line @next/next/no-img-element -- the API's pictures aren't set up for next/image
+                ? <img src={apiUrl(featured.cover)!} alt="" style={{ objectPosition: featured.coverPos ?? undefined }} />
+                : <span className="tg-card-ph"><span>{featured.title.trim()[0]}</span></span>}
               <span className="tg-vf tg-vf-on" />
               <span className="tg-chip tg-chip-mono tg-spot-badge"><span className="tg-dot" /> Live</span>
             </a>
@@ -184,7 +201,7 @@ export default async function ToursHome() {
                 <>
                   <span className="tg-card-media">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {p.cover ? <img src={apiUrl(p.cover)!} alt="" loading="lazy" decoding="async" /> : <span className="tg-card-ph" aria-hidden><span>{p.title.trim()[0]}</span></span>}
+                    {p.cover ? <img src={apiUrl(p.cover)!} alt="" loading="lazy" decoding="async" style={{ objectPosition: p.coverPos ?? undefined }} /> : <span className="tg-card-ph" aria-hidden><span>{p.title.trim()[0]}</span></span>}
                     <span className="tg-vf" aria-hidden />
                     <span className="tg-card-top">
                       {kind ? <span className="tg-chip">{kind}</span> : <span />}

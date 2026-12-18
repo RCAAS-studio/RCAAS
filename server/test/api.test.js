@@ -660,7 +660,8 @@ test('a project carries its own branding: name, accent, font and logo', async ()
   cookie = '';
   const pub = await api('GET', `/api/properties/${pid}/theme`);
   // id and the tour address (2026-12-10) are public anyway: they are in every tour link
-  assert.deepEqual(Object.keys(pub.json).sort(), ['address', 'features', 'id', 'theme', 'title', 'whatsapp']);
+  assert.deepEqual(Object.keys(pub.json).sort(), ['address', 'cover', 'features', 'id', 'theme', 'title', 'whatsapp']);
+  assert.equal(pub.json.cover, null);
   assert.equal(pub.json.address, pid);
   // a new tour address finds it, and so does the id; the answer names the current one
   assert.equal((await api('PUT', `/api/properties/${pid}/address`, { address: 'branded' })).status, 401, 'signed in only');
@@ -1306,6 +1307,177 @@ test('uploaded track previews stay private until published and keep the gallery 
   assert.equal((await fetch(BASE + thumb)).status, 404);
 });
 
+/** A PNG header with real dimensions (imageSize reads IHDR); storage keeps the bytes as they are. */
+const pngSized = (w, h, fill = 0) => {
+  const b = Buffer.alloc(64, fill);
+  b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1');
+  b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+  return b;
+};
+/** A JPEG start and SOF0 frame header with real dimensions. */
+const jpegSized = (w, h) => {
+  const b = Buffer.alloc(64, 0);
+  b.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08], 0); b.writeUInt16BE(h, 7); b.writeUInt16BE(w, 9);
+  return b;
+};
+/** A WebP (VP8X) header with real dimensions. */
+const webpSized = (w, h) => {
+  const b = Buffer.alloc(64, 0);
+  b.write('RIFF', 0, 'latin1'); b.writeUInt32LE(56, 4); b.write('WEBPVP8X', 8, 'latin1'); b.writeUInt32LE(10, 16);
+  b.writeUIntLE(w - 1, 24, 3); b.writeUIntLE(h - 1, 27, 3);
+  return b;
+};
+
+test('track previews: JPEG, PNG and WebP by their bytes; wrong, fake, huge and outsiders refused (2026-12-18)', async () => {
+  signIn();
+  assert.equal((await api('PUT', '/api/scenes/types-lobby', sceneDoc('types-lobby'))).status, 200);
+  const send = (body, type, who = cookie) => fetch(`${BASE}/api/scenes/types-lobby/track-preview`, {
+    method: 'POST', headers: { 'Content-Type': type, Cookie: who }, body
+  });
+  for (const [bytes, type, ext] of [[jpegSized(640, 360), 'image/jpeg', 'jpg'], [pngSized(640, 360, 1), 'image/png', 'png'], [webpSized(640, 360), 'image/webp', 'webp']]) {
+    const r = await send(bytes, type);
+    assert.equal(r.status, 200, `${type}: ${await r.clone().text()}`);
+    const { thumb } = await r.json();
+    assert.match(thumb, new RegExp(`^/api/assets/ast_preview_[a-f0-9]{40}/preview\\.${ext}$`), `${type} kept as .${ext}`);
+    const back = await fetch(BASE + thumb, { headers: { Cookie: cookie } });
+    assert.equal(back.status, 200, 'its team reads the draft picture');
+    assert.deepEqual(Buffer.from(await back.arrayBuffer()), bytes, 'stored byte for byte');
+  }
+  assert.equal((await send(jpegSized(640, 360), 'image/jpeg, image/png')).status, 400, 'a joined Content-Type (the old studio bug) reads no body');
+  assert.equal((await send(pngSized(640, 360), 'image/gif')).status, 400, 'GIF is not taken');
+  assert.equal((await send(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/png')).status, 400, 'the bytes decide, not the header');
+  assert.equal((await send(pngSized(4097, 100), 'image/png')).status, 400, 'over 4096 px');
+  assert.equal((await send(Buffer.alloc(0), 'image/png')).status, 400, 'empty');
+  const big = Buffer.concat([pngSized(640, 360), Buffer.alloc(513 * 1024)]);
+  const tooBig = await send(big, 'image/png');
+  assert.equal(tooBig.status, 413);
+  assert.match((await tooBig.json()).error, /512 KB/);
+  const outsider = await signUpUser('Preview Outsider', 'preview-outsider@geonova.com.np');
+  assert.equal((await send(pngSized(640, 360, 2), 'image/png', outsider.cookie)).status, 403, 'not someone else’s space');
+  assert.equal((await send(pngSized(640, 360, 2), 'image/png', '')).status, 401);
+});
+
+test('a chosen space picture: stored, private in the draft, shown once published, never inline (2026-12-18)', async () => {
+  signIn();
+  const pid = (await api('POST', '/api/properties', { title: 'Picture Hotel' })).json.id;
+  const up = async (bytes) => (await (await fetch(`${BASE}/api/scenes/pic-lobby/track-preview`, {
+    method: 'POST', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: bytes
+  })).json()).thumb;
+  const scene = sceneDoc('pic-lobby', { propertyId: pid });
+  assert.equal((await api('PUT', '/api/scenes/pic-lobby', scene)).status, 200);
+  const trackPic = await up(pngSized(64, 32, 1));
+  const chosen = await up(pngSized(64, 32, 2));
+  const withTrack = { ...scene, tracks: [{ id: 'vp-1', label: 'View', keyframes: [], thumb: trackPic }] };
+  assert.equal((await api('PUT', '/api/scenes/pic-lobby', withTrack)).status, 200);
+  assert.equal((await api('POST', '/api/scenes/pic-lobby/publish')).status, 200);
+  const shown = async () => (await fetch(`${BASE}/api/gallery/pic-lobby/thumb.jpg`, { redirect: 'manual' })).headers.get('location');
+  assert.equal(await shown(), trackPic, 'no chosen picture: the camera track’s, as before');
+
+  // inline and foreign pictures are refused; a stored one is saved in the draft only
+  assert.equal((await api('PUT', '/api/scenes/pic-lobby', { ...withTrack, thumb: 'data:image/jpeg;base64,/9j/4AAQ' })).status, 400);
+  assert.equal((await api('PUT', '/api/scenes/pic-lobby', { ...withTrack, thumb: 'https://example.com/x.jpg' })).status, 400);
+  assert.equal((await api('PUT', '/api/scenes/pic-lobby', { ...withTrack, thumb: chosen })).status, 200);
+  assert.equal((await api('GET', '/api/scenes')).json.find((s) => s.id === 'pic-lobby').thumb, chosen, 'the studio list carries the draft’s picture');
+  assert.equal(await shown(), trackPic, 'the live tour keeps its picture until the next publish');
+  cookie = '';
+  assert.equal((await fetch(BASE + chosen)).status, 404, 'a draft picture is private');
+  signIn();
+  assert.equal((await api('POST', '/api/scenes/pic-lobby/publish')).status, 200);
+  assert.equal(await shown(), chosen);
+  assert.equal((await fetch(BASE + chosen)).status, 200);
+  assert.match((await api('GET', '/api/gallery')).json.find((g) => g.id === 'pic-lobby').thumb, /^\/api\/gallery\/pic-lobby\/thumb\.jpg\?v=\d+$/);
+
+  // back to automatic: the draft only, then the next publish
+  assert.equal((await api('PUT', '/api/scenes/pic-lobby', { ...withTrack, thumb: null })).status, 200);
+  assert.equal(await shown(), chosen);
+  assert.equal((await api('POST', '/api/scenes/pic-lobby/publish')).status, 200);
+  assert.equal(await shown(), trackPic);
+  const v2 = (await api('GET', '/api/scenes/pic-lobby/versions')).json;
+  assert.ok(Array.isArray(v2.versions ?? v2), 'published versions are kept');
+
+  // a space with its own picture and no track: the publish warning no longer says it has no picture
+  const bare = sceneDoc('pic-bare', { propertyId: pid });
+  assert.equal((await api('PUT', '/api/scenes/pic-bare', bare)).status, 200);
+  const trackWarning = async () => (await api('POST', '/api/scenes/pic-bare/publish')).json.warnings.find((w) => w.startsWith('No camera tracks'));
+  assert.match(await trackWarning(), /no picture/);
+  assert.equal((await api('PUT', '/api/scenes/pic-bare', { ...bare, thumb: chosen })).status, 200);
+  assert.equal(await trackWarning(), 'No camera tracks, so the tour bar has no views to fly to.');
+
+  // another account can't point its own space at this project's private picture
+  const privatePic = await up(pngSized(64, 32, 3));
+  const outsider = await signUpUser('Picture Outsider', 'picture-outsider@geonova.com.np');
+  cookie = outsider.cookie;
+  assert.equal((await api('PUT', '/api/scenes/pic-theirs', sceneDoc('pic-theirs', { thumb: privatePic }))).status, 403);
+});
+
+test('a project cover: uploaded, previewed by its team, public only once a space is live, owner only (2026-12-18)', async () => {
+  signIn();
+  const pid = (await api('POST', '/api/properties', { title: 'Cover Hotel' })).json.id;
+  const upload = (bytes, auth = true) => fetch(`${BASE}/api/properties/${pid}/cover-image`, {
+    method: 'POST', headers: { 'Content-Type': 'image/png', ...(auth && { Cookie: cookie }) }, body: bytes
+  });
+  assert.equal((await upload(pngSized(1600, 800), false)).status, 401);
+  assert.equal((await upload(pngSized(320, 160))).status, 415, 'too small for a cover');
+  assert.equal((await upload(Buffer.from('not an image at all, not one bit'))).status, 415);
+  const res = await upload(pngSized(1600, 800));
+  assert.equal(res.status, 200, await res.clone().text());
+  const { image } = await res.json();
+  assert.match(image, /^\/api\/assets\/ast_cover_[a-f0-9]{40}\/cover\.png$/);
+  assert.equal((await fetch(BASE + image, { headers: { Cookie: cookie } })).status, 200, 'its team can preview it');
+  assert.equal((await fetch(BASE + image)).status, 404, 'nobody else can yet');
+  if (USE_S3) assert.ok(s3.objects.has(`cover-hotel${image.replace('/api', '')}`), 'under the project’s storage folder');
+
+  assert.equal((await api('PUT', `/api/properties/${pid}/cover`, { image: image.replace(/[a-f0-9]{40}/, 'a'.repeat(40)) })).status, 400, 'an image that was never stored');
+  assert.equal((await api('PUT', `/api/properties/${pid}/cover`, { image: 'https://example.com/x.png' })).status, 400);
+  const chose = await api('PUT', `/api/properties/${pid}/cover`, { image, x: 2, y: -1 });
+  assert.equal(chose.status, 200);
+  assert.deepEqual(chose.json.cover, { image, x: 1, y: 0 }, 'centre clamped to the picture');
+  assert.deepEqual((await api('GET', `/api/properties/${pid}`)).json.cover, { image, x: 1, y: 0 });
+  assert.equal((await fetch(BASE + image)).status, 404, 'still private: nothing of the project is live');
+  assert.ok(!(await api('GET', '/api/gallery/projects')).json.some((g) => g.id === pid));
+  assert.equal((await api('GET', `/api/properties/${pid}/theme`)).json.cover, null, 'the public theme names no private picture');
+
+  // a live space makes the project (and its cover) public
+  // its own scan: the public list shows a scan once, under the project that published it first
+  await api('PUT', '/api/scenes/cover-lobby', sceneDoc('cover-lobby', { propertyId: pid, splat: { format: 'lcc2', variants: { high: { assetId: 'local:cover-lobby', meta: 'meta.lcc2' } } } }));
+  assert.equal((await api('POST', '/api/scenes/cover-lobby/publish')).status, 200);
+  cookie = '';
+  const listed = (await api('GET', '/api/gallery/projects')).json.find((g) => g.id === pid);
+  assert.equal(listed.cover, image);
+  assert.equal(listed.coverPos, '100% 0%');
+  assert.equal((await fetch(BASE + image)).status, 200);
+  assert.deepEqual((await api('GET', `/api/properties/${pid}/theme`)).json.cover, { image, x: 1, y: 0 }, 'the project page’s hero reads it');
+
+  // owner only: a team member and an outsider can't change it
+  signIn();
+  const member = await signUpUser('Cover Member', 'cover-member@geonova.com.np');
+  assert.equal((await api('POST', `/api/properties/${pid}/members`, { email: 'cover-member@geonova.com.np' })).status, 200);
+  const outsider = await signUpUser('Cover Outsider', 'cover-outsider@geonova.com.np');
+  for (const [who, status] of [[member, 403], [outsider, 404]]) {
+    cookie = who.cookie;
+    assert.equal((await api('PUT', `/api/properties/${pid}/cover`, {})).status, status);
+    assert.equal((await upload(pngSized(1600, 800))).status, status);
+  }
+
+  // a space's picture as the cover: only this project's spaces
+  signIn();
+  await api('PUT', '/api/scenes/cover-elsewhere', sceneDoc('cover-elsewhere'));
+  assert.equal((await api('PUT', `/api/properties/${pid}/cover`, { space: 'cover-elsewhere' })).status, 400);
+  await api('PUT', '/api/scenes/cover-private', sceneDoc('cover-private', { propertyId: pid }));
+  assert.equal((await api('PUT', `/api/properties/${pid}/cover`, { space: 'cover-private' })).status, 200);
+  assert.equal((await api('GET', `/api/properties/${pid}/theme`)).json.cover, null, 'a draft space id stays private');
+  assert.deepEqual((await api('PUT', `/api/properties/${pid}/cover`, { space: 'cover-lobby' })).json.cover, { space: 'cover-lobby', x: 0.5, y: 0.5 });
+  assert.equal((await api('GET', '/api/gallery/projects')).json.find((g) => g.id === pid).cover, null, 'a space with no picture: no cover, never a broken one');
+
+  // back to automatic; the uploaded picture is kept, not deleted
+  const auto = await api('PUT', `/api/properties/${pid}/cover`, {});
+  assert.equal(auto.status, 200);
+  assert.equal(auto.json.cover, undefined);
+  assert.equal((await fetch(BASE + image, { headers: { Cookie: cookie } })).status, 200, 'never deleted automatically');
+  const log = (await api('GET', `/api/properties/${pid}/activity`)).json;
+  assert.ok(JSON.stringify(log).includes('changed the project cover'));
+});
+
 test('a project website: draft, photos, publish, and a public page that only shows its own spaces', async () => {
   signIn();
   const pid = (await api('POST', '/api/properties', { title: 'Site Hotel' })).json.id;
@@ -1488,9 +1660,13 @@ test('room booking: rooms left per night, check-out day free, big parties take m
 
   const guest = { name: 'Maya', phone: '9800000002', email: 'maya@guest.test', formRenderedAt: Date.now() - 5000 };
   const stay = (b) => api('POST', `/api/sites/${pid}/stays`, { ...guest, room: 'dlx', checkin: day(2), checkout: day(4), guests: 2, ...b });
-  const first = await stay({ notes: 'Honeymoon' });
+  const submissionId = 'a'.repeat(32);
+  const first = await stay({ notes: 'Honeymoon', submissionId });
   assert.equal(first.status, 201);
   assert.deepEqual([first.json.nights, first.json.rooms, first.json.roomLabel], [2, 1, 'Deluxe Room']);
+  const repeated = await stay({ notes: 'Honeymoon', submissionId });
+  assert.equal(repeated.status, 409, 'the same submission cannot occupy another room');
+  assert.match(repeated.json.error, /already been received/);
   c = (await api('GET', `/api/sites/${pid}/stays/availability`)).json;
   assert.deepEqual(free('dlx', day(1), day(2), day(3), day(4)), [2, 1, 1, 2], 'two nights held; the check-out day is free');
 
@@ -1557,6 +1733,13 @@ test('events: a hall for the daytime, the evening or the whole day; the venue co
   assert.deepEqual(saved.json.draft.events.halls.map((h) => h.id), ['grand', 'garden', 'empty']);
   assert.deepEqual(saved.json.draft.events.kinds, ['Wedding', 'Conference']);
   assert.deepEqual((await api('GET', `/api/sites/${pid}/events`)).json, { events: null }, 'nothing until published');
+  const preview = await api('GET', `/api/sites/${pid}/preview/events/availability`);
+  assert.equal(preview.status, 200);
+  assert.deepEqual(preview.json.taken, {});
+  const ownerCookie = cookie;
+  cookie = '';
+  assert.equal((await api('GET', `/api/sites/${pid}/preview/events/availability`)).status, 401);
+  cookie = ownerCookie;
   await api('POST', `/api/sites/${pid}/publish`);
 
   cookie = '';
@@ -1999,12 +2182,14 @@ test('the website preview shows the saved draft to the team, before and apart fr
   const plan = (await api('POST', `/api/sites/${pid}/images`, new Uint8Array(png), { 'Content-Type': 'application/octet-stream' })).json.path;
   await api('PUT', `/api/sites/${pid}/draft`, {
     hero: { title: 'Draft title' },
+    font: 'playfair',
     booking: { on: true, plan, timezone: 'UTC', first: '12:00', last: '13:00', tables: [{ id: 't1', label: 'T1', seats: 2, x: 0.5, y: 0.5 }] }
   });
   const pre = await api('GET', `/api/sites/${pid}/preview`);
   assert.equal(pre.status, 200);
   assert.equal(pre.json.preview, true);
   assert.equal(pre.json.site.hero.title, 'Draft title');
+  assert.equal(pre.json.site.font, 'playfair');
   assert.equal(pre.json.site.booking.tables[0].id, 't1');
   assert.equal(pre.json.publishedAt, null);
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
@@ -2014,9 +2199,12 @@ test('the website preview shows the saved draft to the team, before and apart fr
   assert.equal((await api('GET', `/api/sites/${pid}/availability`)).status, 404, 'and no public booking');
 
   await api('POST', `/api/sites/${pid}/publish`);
-  await api('PUT', `/api/sites/${pid}/draft`, { hero: { title: 'Newer draft' } });
+  await api('PUT', `/api/sites/${pid}/draft`, { hero: { title: 'Newer draft' }, font: 'inter' });
   assert.equal((await api('GET', `/api/sites/${pid}/preview`)).json.site.hero.title, 'Newer draft');
   assert.equal((await api('GET', `/api/sites/${pid}`)).json.site.hero.title, 'Draft title', 'the public site waits for Publish');
+  assert.equal((await api('GET', `/api/sites/${pid}/preview`)).json.site.font, 'inter');
+  assert.equal((await api('GET', `/api/sites/${pid}`)).json.site.font, 'playfair', 'website typography also waits for Publish');
+  assert.equal((await api('GET', `/api/properties/${pid}/theme`)).json.theme.font, undefined, 'the project brand is independent');
 
   cookie = '';
   assert.equal((await api('GET', `/api/sites/${pid}/preview`)).status, 401);
@@ -2054,7 +2242,10 @@ test('with the cloud driver, uploads really live in the bucket, not on this PC',
   assert.equal(s3.stats.badSignatures, 0, 'every request was signed correctly');
   const keys = [...s3.objects.keys()];
   assert.ok(keys.length > 10, `the bucket holds the suite's uploads (${keys.length} files)`);
-  assert.ok(keys.filter((key) => !key.startsWith('preview-hotel/')).every((key) => key.startsWith('assets/')), 'legacy uploads keep the assets/ prefix');
+  // the three projects' studio pictures (track preview, space picture, cover) go under their own folders by design
+  const filed = ['preview-hotel/', 'picture-hotel/', 'cover-hotel/'];
+  for (const f of filed) assert.ok(keys.some((key) => key.startsWith(`${f}assets/ast_`)), `${f} holds its project's picture`);
+  assert.ok(keys.filter((key) => !filed.some((f) => key.startsWith(f))).every((key) => key.startsWith('assets/')), 'legacy uploads keep the assets/ prefix');
   assert.ok(!existsSync(path.join(DATA, 'assets')), 'nothing written to the local asset folder');
 });
 

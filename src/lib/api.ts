@@ -5,7 +5,7 @@
  * revisions and report failures to their caller; optional consumers may
  * deliberately handle those failures without blocking the rest of the UI.
  */
-import type { ApiScene, ModelFormat, PlaceKind, ProjectStatus, Property, SceneDoc } from '../@types/scene.types';
+import type { ApiScene, ModelFormat, PlaceKind, ProjectCover, ProjectStatus, Property, SceneDoc } from '../@types/scene.types';
 import type { AudioUploadResult, UploadResult } from '../@types/upload.types';
 import type { BrandFont, ProjectFeatures, ProjectInfo, ProjectTheme } from '../@types/config.types';
 import type { Intent } from './stats';
@@ -82,7 +82,9 @@ async function request<T>(path: string, options: RequestInit = {}, draftKey?: st
     credentials: 'include',
     ...options,
     headers: {
-      'Content-Type': 'application/json',
+      // lower case, as Headers gives the caller's below: a caller's own type replaces it instead
+      // of being joined to it ("application/json, image/jpeg" made the API refuse track pictures)
+      'content-type': 'application/json',
       ...(draftKey && options.method && options.method !== 'GET' ? revisionHeaders(draftKey) : {}),
       ...headers
     }
@@ -108,13 +110,13 @@ export const getScene = (id: string) => request<SceneDoc>(sceneKey(id), {}, scen
 export const SCENE_SAVE_MAX_BYTES = 16 * 1024 * 1024;
 export async function saveScene(id: string, doc: SceneDoc, { createOnly = false }: { createOnly?: boolean } = {}) {
   let payload = doc;
-  if (!createOnly && doc.tracks?.some((track) => track.thumb?.startsWith('data:image/'))) {
+  const inline = (image: string | null | undefined) => /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image ?? '');
+  if (!createOnly && (inline(doc.thumb) || doc.tracks?.some((track) => inline(track.thumb)))) {
+    // track pictures and the space's own picture go up as files first (never inline in the doc)
     const uploaded = new Map<string, string>();
-    const tracks = [];
-    for (const track of doc.tracks) {
-      const image = track.thumb;
-      const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image ?? '');
-      if (!match) { tracks.push(track); continue; }
+    const upload = async (image: string | null | undefined) => {
+      const match = inline(image);
+      if (!match) return image ?? null;
       let thumb = uploaded.get(image!);
       if (!thumb) {
         const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
@@ -125,9 +127,11 @@ export async function saveScene(id: string, doc: SceneDoc, { createOnly = false 
         thumb = result.thumb;
         uploaded.set(image!, thumb);
       }
-      tracks.push({ ...track, thumb });
-    }
-    payload = { ...doc, tracks };
+      return thumb;
+    };
+    const tracks = [];
+    for (const track of doc.tracks ?? []) tracks.push(inline(track.thumb) ? { ...track, thumb: await upload(track.thumb) } : track);
+    payload = { ...doc, tracks, ...(inline(doc.thumb) ? { thumb: await upload(doc.thumb) } : {}) };
   }
   const body = JSON.stringify(payload);
   if (new TextEncoder().encode(body).length > SCENE_SAVE_MAX_BYTES) {
@@ -152,6 +156,12 @@ export const setProjectKind = (id: string, kind: PlaceKind) =>
 /** Title only; the id (and every URL and space pointing at it) stays. */
 export const renameProperty = (id: string, title: string) =>
   request<Property>(`/api/properties/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+/** A picture for the project's cover, stored but not chosen yet (owner only): its /api/assets path. */
+export const uploadProjectCover = (id: string, image: Blob) =>
+  request<{ image: string }>(`/api/properties/${encodeURIComponent(id)}/cover-image`, { method: 'POST', headers: { 'Content-Type': image.type || 'image/jpeg' }, body: image });
+/** Choose the cover: an uploaded picture or a space's picture with its focal point, or null for automatic. */
+export const setProjectCover = (id: string, cover: ProjectCover | null) =>
+  request<Property>(`/api/properties/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify(cover ?? {}) });
 /** The tour address (tours.rcaas.tech/<address>): the id never changes, and old addresses redirect. */
 export const setPropertyAddress = (id: string, address: string) =>
   request<Property>(`/api/properties/${encodeURIComponent(id)}/address`, { method: 'PUT', body: JSON.stringify({ address }) });
@@ -252,6 +262,8 @@ export interface SiteMenu { title: string; note: string; items: SiteMenuItem[] }
 export interface DiningPlace { id: string; name: string; menu: SiteMenu; booking: SiteBooking }
 export interface SiteDoc {
   style: SiteStyle;
+  /** Website-specific heading font; older sites inherit their project font. */
+  font?: BrandFont;
   /** `image`: a full-width photo behind the opening words; empty = words only. */
   hero: { eyebrow: string; title: string; lede: string; space: string; image: string };
   facts: { n: string; k: string }[];
@@ -362,8 +374,19 @@ export interface TableRequest {
   table: string; date: string; time: string; party: number; name: string; phone: string; email?: string; notes?: string;
   website?: string; formRenderedAt: number; outlet?: string;
 }
+// Keep the same submission fingerprint for an identical retry in this page.
+// The server checks it inside the reservation write queue before allocating capacity.
+let bookingClientId: string | undefined;
+async function postBooking<T extends { id?: string }>(path: string, payload: { formRenderedAt: number }) {
+  bookingClientId ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const remaining = 1250 - (Date.now() - payload.formRenderedAt);
+  if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+  const result = await request<T>(path, { method: 'POST', body: JSON.stringify({ ...payload, submissionId: bookingClientId }) });
+  if (!result?.id) throw new Error('The venue did not confirm receipt. Please try again.');
+  return result;
+}
 export const reserveTable = (id: string, r: TableRequest) =>
-  request<{ ok: true; id?: string; table?: string; tableLabel?: string }>(`${sitePath(id)}/reservations`, { method: 'POST', body: JSON.stringify(r) });
+  postBooking<{ ok: true; id?: string; table?: string; tableLabel?: string }>(`${sitePath(id)}/reservations`, r);
 
 /** Rooms left: `free[room][i]` of that room are free on the night of `dates[i]` (consecutive, from today). */
 export interface StayCalendar { today: string; lastCheckin: string; dates: string[]; free: Record<string, number[]> }
@@ -393,12 +416,13 @@ export interface EventCalendar { today: string; first: string; last: string; tak
 export const getSiteEvents = (id: string) =>
   request<{ events: SiteEvents | null }>(`${sitePath(id)}/events`).then((r) => r?.events ?? null).catch(() => null);
 export const getEventCalendar = (id: string) => request<EventCalendar>(`${sitePath(id)}/events/availability`);
+export const getPreviewEventCalendar = (id: string) => request<EventCalendar>(`${sitePath(id)}/preview/events/availability`);
 export interface EventRequest {
   hall: string; date: string; session: EventSession; guests: number; occasion: string;
   name: string; phone: string; email?: string; notes?: string; formRenderedAt: number; website?: string;
 }
 export const requestEvent = (id: string, r: EventRequest) =>
-  request<{ ok: true; id?: string; uploadKey?: string; hallLabel?: string }>(`${sitePath(id)}/events`, { method: 'POST', body: JSON.stringify(r) });
+  postBooking<{ ok: true; id?: string; uploadKey?: string; hallLabel?: string }>(`${sitePath(id)}/events`, r);
 /** A guest's event plan (PDF or Word, 10 MB) for the hall booking they just made, with its one-time key. */
 export const sendBookingPlan = (id: string, rid: string, key: string, file: File) =>
   request<{ ok: true }>(`${sitePath(id)}/reservations/${encodeURIComponent(rid)}/attachment?${new URLSearchParams({ key })}`, {
@@ -416,17 +440,17 @@ export interface HereRequest {
   name: string; phone: string; email?: string; notes?: string; formRenderedAt: number; website?: string;
 }
 export const requestHere = (id: string, r: HereRequest) =>
-  request<{ ok: true; id?: string; uploadKey?: string }>(`${sitePath(id)}/requests`, { method: 'POST', body: JSON.stringify(r) });
+  postBooking<{ ok: true; id?: string; uploadKey?: string }>(`${sitePath(id)}/requests`, r);
 
 export const requestStay = (id: string, r: StayRequest) =>
-  request<{ ok: true; id?: string; roomLabel?: string; rooms?: number; nights?: number }>(`${sitePath(id)}/stays`, { method: 'POST', body: JSON.stringify(r) });
+  postBooking<{ ok: true; id?: string; roomLabel?: string; rooms?: number; nights?: number }>(`${sitePath(id)}/stays`, r);
 
 /** A full day (tables), full dates (rooms) or a taken part of a day (halls): the guest waits, and is told if a place is let go. */
 export type WaitFor = ({ of: 'table'; date: string; time?: string; outlet?: string } | { of: 'room'; checkin: string; checkout: string; room?: string }
   | { of: 'hall'; date: string; session: EventSession; hall?: string; space?: string; hotspot?: string }) & { party: number };
 export type WaitRequest = WaitFor & { name: string; phone: string; email?: string; website?: string; formRenderedAt: number };
 export const joinWaitlist = (id: string, w: WaitRequest) =>
-  request<{ ok: true; id?: string }>(`${sitePath(id)}/waitlist`, { method: 'POST', body: JSON.stringify(w) });
+  postBooking<{ ok: true; id?: string }>(`${sitePath(id)}/waitlist`, w);
 
 /** The AI concierge (server/src/routes/concierge.js): is it on for this project, and a question. */
 export interface ConciergeShow { space: string; view?: string; hotspot?: string }
@@ -459,7 +483,7 @@ export interface Reservation {
 /** A published room or hall hotspot the team can mark booked. */
 export interface BookableHotspot { space: string; spaceTitle: string; hotspot: string; label: string; of: 'room' | 'hall' | 'table' }
 export const getReservations = (id: string) =>
-  request<{ reservations: Reservation[]; booking: SiteBooking | null; stays: SiteStays | null; events?: SiteEvents | null; dining?: DiningPlace[]; hotspots?: BookableHotspot[]; today: string }>(`${sitePath(id)}/reservations`);
+  request<{ reservations: Reservation[]; booking: SiteBooking | null; stays: SiteStays | null; events?: SiteEvents | null; dining?: DiningPlace[]; hotspots?: BookableHotspot[]; today: string; datesByZone?: Record<string, string> }>(`${sitePath(id)}/reservations`);
 /** Mark a room, hall or table booked: a hotspot (space + hotspot), or the website's hall or room type. */
 export type MarkBooked = { space?: string; hotspot?: string; hall?: string; room?: string; date?: string; session?: EventSession; checkin?: string; checkout?: string; time?: string; note?: string };
 export const markBooked = (id: string, m: MarkBooked) =>
@@ -578,6 +602,8 @@ export interface GalleryProject {
   status: 'in-progress' | 'delivered' | 'archived' | null;
   /** A path on the API: prefix API_BASE_URL. */
   cover: string | null;
+  /** Its focal point as CSS object-position ("50% 30%"), when the owner chose the cover. */
+  coverPos?: string | null;
   /** How many spaces of each kind: { lcc2: 3, image360: 2 }. */
   formats: Partial<Record<ModelFormat, number>>;
   updatedAt: string;

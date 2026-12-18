@@ -31,6 +31,11 @@
 .tg a { color: inherit; text-decoration: none; }
 .tg img { display: block; }
 .tg :focus-visible { outline: 2px solid var(--rose-2); outline-offset: 3px; border-radius: 8px; }
+.tg-search { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 24px; }
+.tg-search label { width: 100%; color: var(--dim); font-size: 14px; }
+.tg-search input { flex: 1 1 240px; max-width: 440px; min-width: 0; padding: 13px 16px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; }
+.tg-search a, .tg-empty a { text-decoration: underline; text-underline-offset: 3px; }
+.tg-result { color: var(--dim); margin: 0 0 18px; font-size: 14px; }
 
 /* a viewfinder's four corners, drawn as eight short bars (as the tour's .vw-vf) */
 .tg-vf {

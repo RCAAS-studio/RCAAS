@@ -173,3 +173,32 @@ test('a space save over the API limit is refused before sending, with the reason
     assert.equal(sent, 0, 'nothing sent to the server');
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('the space picture: absent in old docs, an unsaved change, uploaded on save, and undone like the rest (2026-12-18)', async t => {
+  const id = 'space-picture';
+  await fixture(t, id); // blankSceneDoc has no thumb: an older doc
+  assert.equal(doc.pictureFor(id), null);
+  assert.equal(doc.hasUnsavedChanges(id), false, 'loading an old doc is not an edit');
+  const stop = history.watchHistory(id);
+  try {
+    doc.setPicture(id, 'data:image/jpeg;base64,/9j/4AAQ');
+    assert.equal(doc.hasUnsavedChanges(id), true);
+    history.undo(id);
+    assert.equal(doc.pictureFor(id), null, 'undo takes the picture away again');
+    history.redo(id);
+    assert.equal(doc.pictureFor(id), 'data:image/jpeg;base64,/9j/4AAQ');
+
+    const sent = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      if (String(url).endsWith('/track-preview')) return new Response(JSON.stringify({ thumb: '/api/assets/ast_preview_picture/preview.jpg' }));
+      sent.push(JSON.parse(options.body));
+      return new Response(options.body, { headers: { 'X-Draft-Revision': 'saved' } });
+    });
+    await actions.saveDraft(id);
+    assert.equal(sent[0].thumb, '/api/assets/ast_preview_picture/preview.jpg', 'saved as a file path');
+    assert.equal(doc.pictureFor(id), '/api/assets/ast_preview_picture/preview.jpg', 'the studio holds the path from then on');
+    assert.equal(doc.hasUnsavedChanges(id), false);
+    doc.setPicture(id, null);
+    assert.equal(doc.sceneDocFor(id).thumb, null, 'automatic again');
+  } finally { stop(); }
+});

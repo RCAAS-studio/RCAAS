@@ -35,11 +35,14 @@ async function holdKey(page: Page, key: string, ms: number) {
 
 test.describe('guided tour interruption', () => {
   test('plays on, view after view, when the visitor does nothing', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
     await open(page);
     await fx(page, 'startTour()');
     await expect.poll(() => fx<number[]>(page, 'indexes()'), { timeout: 8000 }).toEqual([0, 1, 0]);
     expect(await fx<number>(page, 'ends()')).toBe(0);
     expect(await fx<boolean>(page, 'running()')).toBe(true);
+    expect(errors).toEqual([]);
   });
 
   test('a key during a camera flight ends the tour and walking works at once', async ({ page }) => {

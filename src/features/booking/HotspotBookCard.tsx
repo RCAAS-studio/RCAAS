@@ -169,7 +169,7 @@ export function HotspotBookCard({ project, space, hs, tables = [], preview = fal
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (problem || preview || loading) return;
+    if (sending || problem || preview || loading) return;
     if (own) {
       // their own booking page, with the dates filled in (the report counts the hand-off)
       countIntent(space, 'handoff');

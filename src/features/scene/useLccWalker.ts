@@ -8,7 +8,7 @@ import { isTypingTarget } from './cameraInput';
 import { navMode } from './navMode';
 import { dropWaypoint, closeViewpoint, exportViewpoints } from './viewpoints';
 import { addHotspot } from './sceneDoc';
-import { findFloorBelow, findStandingSpot, clearOrbitDistance } from './collision';
+import { findFloorBelow, findStandingSpot, clearOrbitDistance, groundPush } from './collision';
 import { gizmo } from './transform';
 import { hotspotMove } from '../studio/hotspotMove';
 
@@ -400,10 +400,15 @@ export function useLccWalker({
     });
     if (!hit?.hit || !hit.delta) return;
 
-    pos.x += hit.delta.x;
-    pos.y += hit.delta.y;
-    pos.z += hit.delta.z;
-    if (hit.delta.y > 0.001) {
+    const d = groundPush(hit.delta);
+    pos.x += d.x;
+    pos.y += d.y;
+    pos.z += d.z;
+    // At a high frame rate gravity's per-frame floor correction is often
+    // under a millimetre. A walkable upward contact still supports the body.
+    // Keep the larger-contact rule for the existing step and steep-wall pushes.
+    const supported = d.y > 0 && d.x === 0 && d.z === 0 && vel.current.y <= 0;
+    if (supported || d.y > 0.001) {
       grounded.current = true;
       if (vel.current.y < 0) vel.current.y = 0;
     }

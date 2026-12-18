@@ -5,7 +5,7 @@ import {
   apiUrl, deleteScene, renameSpace, getActivity, getGallery, getProjectLeads, getProjectReport, getProperty, getPublishState, getReservations, getScenes,
   getSiteDraft, setProjectFeatures, LAST_PROJECT_KEY, type ActivityEntry, type ProjectReport, type PublishState, type Reservation
 } from '../../../lib/api';
-import { siteHref, tourHref } from '../../../lib/hosts';
+import { projectToursHref, siteHref, tourHref } from '../../../lib/hosts';
 import { hydrateScenes } from '../../../features/scene/scenes';
 import { useStudioSession } from '../../../features/auth/useStudioSession';
 import { Uploader } from '../../../features/studio/Uploader';
@@ -17,6 +17,7 @@ import type { ProjectFeatures } from '../../../@types/config.types';
 import { QrCode } from '../../../features/studio/QrCode';
 import { ChangePlaceKind } from '../../../features/studio/PlaceKindPicker';
 import { ask, askText, toast } from '../../../components/ui/Ask';
+import { CoverDialog, coverOf, type CoverSpace } from '../../../features/studio/CoverPicker';
 import '../../../features/studio/editor.css';
 import '../../../features/studio/home.css';
 
@@ -68,7 +69,7 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
   const [error, setError] = useState('');
   const [missing, setMissing] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [dialog, setDialog] = useState<'' | 'enquiries' | 'activity'>('');
+  const [dialog, setDialog] = useState<'' | 'enquiries' | 'activity' | 'cover'>('');
   const [saving, setSaving] = useState('');
 
   const load = useCallback(async () => {
@@ -97,7 +98,8 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
       setHome({
         project: p,
         spaces: own.map((scene, i) => ({
-          scene, state: states[i], pic: apiUrl(gallery?.find((g) => g.id === scene.id)?.thumb) ?? null
+          // its own picture from the draft (the team can see it), else its published one
+          scene, state: states[i], pic: apiUrl(scene.thumb ?? gallery?.find((g) => g.id === scene.id)?.thumb) ?? null
         })),
         site: site ? { publishedAt: site.publishedAt, scheduledAt: site.scheduledAt } : null,
         waiting: res ? res.reservations.filter((r) => needsReply(r, res.today)).length : 0,
@@ -138,6 +140,8 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
   const base = `/studio/${encodeURIComponent(p.id)}`;
   const live = spaces.filter((s) => s.state?.status === 'published').length;
   const unready = spaces.filter((s) => s.state?.ready?.some((c) => !c.done));
+  const coverSpaces: CoverSpace[] = spaces.map((s) => ({ id: s.scene.id, title: s.scene.title || s.scene.id, pic: s.pic, live: s.state?.status === 'published' }));
+  const cover = coverOf(p, coverSpaces);
 
   const toggle = async (k: keyof ProjectFeatures) => {
     setSaving(k);
@@ -208,7 +212,11 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
                 {!owner && ' · shared with you'}
               </p>
             </div>
-            {spaces.length > 0 && <a className="pl-btn pl-btn-main" href={`${base}/edit`}>Open the editor</a>}
+            <span className="ph-head-actions">
+              {/* the public project page, where visitors pick a space (tours.rcaas.tech/<address>) */}
+              {live > 0 && <a className="pl-btn" href={projectToursHref(p.address ?? p.id)} target="_blank" rel="noopener">Open the project page ↗</a>}
+              {spaces.length > 0 && <a className="pl-btn pl-btn-main" href={`${base}/edit`}>Open the editor</a>}
+            </span>
           </div>
           {error && <p className="ed2-warn ed2-fine" role="alert">{error}</p>}
 
@@ -298,6 +306,17 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
                 </section>
               )}
 
+              <section className="ph-block" aria-labelledby="ph-cover">
+                <h2 className="ph-h" id="ph-cover">Cover</h2>
+                <div className="ph-cover">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- the team's own pictures, private until a space is live */}
+                  {cover.src ? <img src={cover.src} alt="" style={{ objectPosition: cover.pos }} /> : <span className="ph-pic-none"><span>No cover yet</span></span>}
+                </div>
+                <p className="pl-sub">{cover.auto ? 'Automatic: the first live space’s picture.' : 'Chosen for this project.'} Shown on project cards, the project page and the tours list.</p>
+                {owner ? <span className="ph-links"><button className="pl-btn" onClick={() => setDialog('cover')}>Change the cover…</button></span>
+                  : <p className="pl-sub">Only the owner can change it.</p>}
+              </section>
+
               <ChangePlaceKind project={p} owner={owner} onChanged={load} />
 
               <section className="ph-block" aria-labelledby="ph-features">
@@ -326,11 +345,12 @@ export default function ProjectHomePage({ params }: { params: Promise<{ property
       )}
       {dialog === 'enquiries' && <EnquiriesDialog project={p} canEdit={owner} onClose={() => setDialog('')} />}
       {dialog === 'activity' && <ActivityDialog project={p} onClose={() => setDialog('')} />}
+      {dialog === 'cover' && <CoverDialog project={p} spaces={coverSpaces} onClose={() => setDialog('')} onSaved={load} />}
     </div>
   );
 }
 
-/** A space: its picture (once published), whether it's live, how ready it is, its visits this month. */
+/** A space: its picture, whether it's live, how ready it is, its visits this month. */
 function SpaceCard({ space: { scene, state, pic }, base, visits, onRename, onDelete }: { space: Space; base: string; visits?: number; onRename: () => void; onDelete: () => void }) {
   const ready = state?.ready ?? [];
   const done = ready.filter((c) => c.done).length;
@@ -339,9 +359,11 @@ function SpaceCard({ space: { scene, state, pic }, base, visits, onRename, onDel
     <article className="ph-space">
       <a className="ph-space-open" href={edit} aria-label={`Edit ${scene.title || scene.id}`}>
         <div className="ph-pic">
-          {/* a published space's picture, from the API (next/image isn't set up for it) */}
+          {/* the space's picture, from the API (next/image isn't set up for it) */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {pic ? <img src={pic} alt="" loading="lazy" /> : <span className="ph-pic-none" aria-hidden />}
+          {pic ? <img src={pic} alt="" loading="lazy" /> : (
+            <span className="ph-pic-none"><span>No picture yet: choose one in the editor’s Scene panel</span></span>
+          )}
           <span className={`ph-state ${state?.status === 'published' ? 'is-live' : ''}`}>
             {state?.status === 'published' ? `Live · v${state.publishedVersion}` : 'Draft'}
           </span>
@@ -354,7 +376,7 @@ function SpaceCard({ space: { scene, state, pic }, base, visits, onRename, onDel
               {done === ready.length ? 'Ready' : `${done} of ${ready.length} ready`}
             </span>
           )}
-          {visits !== undefined && <span className="pl-sub">{visits} {visits === 1 ? 'visit' : 'visits'} this month</span>}
+          {visits !== undefined && state?.status === 'published' && <span className="pl-sub">{visits} {visits === 1 ? 'visit' : 'visits'} this month</span>}
         </div>
       </a>
       <span className="ph-links ph-space-actions">

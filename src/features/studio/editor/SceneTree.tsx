@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { visibleScenes } from "../../scene/scenes";
 import { matchesHierarchy } from "../draftActions";
 import { HotspotIcon } from "../../hotspots/HotspotIcon";
@@ -73,9 +73,12 @@ interface SceneTreeProps {
   onRename: (sceneId: string, name: string) => void;
   /** Copy hotspots and tracks to other spaces (CopyToSpaces). */
   onCopy?: () => void;
+  /** Hotspots in a group selection (2026-12-18), and Ctrl/⌘/Shift-click to add or remove one. */
+  picked?: string[];
+  onTogglePick?: (id: string) => void;
 }
 
-export function SceneTree({ state, tracks, hotspots, colliders, sel, onSelect, onAddTrack, onAddHotspot, onAddCollider, onNewSpace, onRename, onCopy }: SceneTreeProps) {
+export function SceneTree({ state, tracks, hotspots, colliders, sel, onSelect, onAddTrack, onAddHotspot, onAddCollider, onNewSpace, onRename, onCopy, picked = [], onTogglePick }: SceneTreeProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
@@ -126,12 +129,13 @@ export function SceneTree({ state, tracks, hotspots, colliders, sel, onSelect, o
       {shownHotspots.map((h) => (
         <button
           key={h.id}
-          className={`ed2-tree-row ${sel?.type === 'hotspot' && sel.id === h.id ? 'on' : ''}`}
-          aria-pressed={sel?.type === 'hotspot' && sel.id === h.id}
-          onClick={() => onSelect({ type: 'hotspot', id: h.id })}
+          className={`ed2-tree-row ${(sel?.type === 'hotspot' && sel.id === h.id) || picked.includes(h.id) ? 'on' : ''}`}
+          aria-pressed={(sel?.type === 'hotspot' && sel.id === h.id) || picked.includes(h.id)}
+          title="Ctrl, ⌘ or Shift with a click selects several"
+          onClick={(e) => (onTogglePick && (e.ctrlKey || e.metaKey || e.shiftKey) ? onTogglePick(h.id) : onSelect({ type: 'hotspot', id: h.id }))}
         >
           <span className="ed2-tree-ic"><HotspotIcon type={h.type} /></span>
-          <span className="ed2-tree-nm">{h.label}</span>
+          <span className="ed2-tree-nm">{h.label?.trim() || `Untitled ${h.type}`}</span>
         </button>
       ))}
       {!hotspots.length && !addOpen && (
@@ -186,23 +190,40 @@ interface FilmstripProps {
   onSelect: (id: string) => void;
   onPlay: (vp: Viewpoint) => void;
   onAdd: () => void;
+  /** The keyboard hint, at the bar's right end instead of floating over the scene. */
+  children?: ReactNode;
+  /** The selected track's timeline (TrackTimeline), a row above the tiles. */
+  timeline?: ReactNode;
 }
 
-export function Filmstrip({ vps, selId, onSelect, onPlay, onAdd }: FilmstripProps) {
+/** The camera tracks along the foot of the view. With none, one slim row that says
+ *  why to add one: the first track's frame is the space's picture everywhere. */
+export function Filmstrip({ vps, selId, onSelect, onPlay, onAdd, children, timeline }: FilmstripProps) {
   return (
-    <div className="ed2-strip">
-      {vps.map((vp) => (
-        <button
-          key={vp.id}
-          className={`ed2-tile ${vp.id === selId ? 'on' : ''}`}
-          onClick={() => (vp.id === selId ? onPlay(vp) : onSelect(vp.id))}
-          title={vp.id === selId ? 'click again to play' : vp.label}
-        >
-          {vp.thumb ? <img src={apiUrl(vp.thumb)!} alt="" /> : <span className="ed2-tile-ph" />}
-          <span className="ed2-tile-nm">{vp.label}</span>
-        </button>
-      ))}
-      <button className="ed2-tile ed2-tile-add" onClick={onAdd}>＋</button>
+    <div className={`ed2-strip ${vps.length ? '' : 'is-empty'} ${timeline ? 'has-tl' : ''}`}>
+      {timeline}
+      {vps.length ? (
+        <div className="ed2-strip-tiles">
+          {vps.map((vp) => (
+            <button
+              key={vp.id}
+              className={`ed2-tile ${vp.id === selId ? 'on' : ''}`}
+              onClick={() => (vp.id === selId ? onPlay(vp) : onSelect(vp.id))}
+              title={vp.id === selId ? 'click again to play' : vp.label}
+            >
+              {vp.thumb ? <img src={apiUrl(vp.thumb)!} alt="" /> : <span className="ed2-tile-ph" />}
+              <span className="ed2-tile-nm">{vp.label}</span>
+            </button>
+          ))}
+          <button className="ed2-tile ed2-tile-add" onClick={onAdd} aria-label="Add a camera track" title="Add a camera track from this view">＋</button>
+        </div>
+      ) : (
+        <p className="ed2-strip-none">
+          <button type="button" className="ed2-strip-addbtn" onClick={onAdd}>＋ Add a camera track</button>
+          <span>Its first frame becomes this space’s picture on cards and tours.</span>
+        </p>
+      )}
+      {children}
     </div>
   );
 }
