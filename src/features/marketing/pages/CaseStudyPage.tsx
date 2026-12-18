@@ -177,7 +177,7 @@ export const CaseStudyPage: React.FC<CaseStudyPageProps> = ({ study, onNavigate 
               </div>
               {study.embedUrl ? (
                 <a href={study.embedUrl} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'md')}>
-                  {study.embedUrl.includes('xgrids.com') ? 'Open in the XGRIDS viewer' : 'Open the live 3D tour'} <ArrowUpRight className="ml-2 w-4 h-4" aria-hidden="true" />
+                  Open the live 3D tour <ArrowUpRight className="ml-2 w-4 h-4" aria-hidden="true" />
                 </a>
               ) : null}
             </div>

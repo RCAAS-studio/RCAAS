@@ -529,7 +529,7 @@ export const IndustryPage: React.FC<IndustryPageProps> = ({ industry, onNavigate
             <SectionHeading eyebrow="Live example" title={industry.liveExample.title} className="" />
             {industry.liveExample.embedUrl ? (
               <a href={industry.liveExample.embedUrl} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'md', 'shrink-0')}>
-                Open in the XGRIDS viewer <ArrowUpRight className="ml-2 w-4 h-4" aria-hidden="true" />
+                Open the live 3D tour <ArrowUpRight className="ml-2 w-4 h-4" aria-hidden="true" />
               </a>
             ) : (
               <span className="text-xs font-mono text-zinc-500">{industry.liveExample.pending || "Illustrative canvas demo"}</span>

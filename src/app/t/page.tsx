@@ -3,6 +3,7 @@ import { connection } from 'next/server';
 import { KIND_WORDS, SERVER_API_URL, apiUrl, type GalleryProject } from '../../lib/api';
 import { HOSTS, TOURS_HOST, projectToursHref, siteHref, tourHref } from '../../lib/hosts';
 import { SITE_URL, shareMeta } from '../../lib/shareMeta';
+import { PublicNav } from '../../features/marketing/components/PublicNav';
 import './tours.css';
 
 /**
@@ -63,20 +64,10 @@ export default async function ToursHome({ searchParams }: { searchParams: Promis
   const stack = live.filter((p) => p.cover).slice(0, 3);
 
   return (
+    <>
+    {/* rcaas.tech's own nav (2026-12-18): one site, Live tours lit; outside .tg, whose rules are the page's */}
+    <PublicNav />
     <div className="tg">
-      <header className="tg-top">
-        <a className="tg-brand" href={`${SITE_URL}/`} aria-label="RCAAS, home">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/favicon.png" alt="" width={22} height={22} />
-          <span>RCAAS</span>
-          <span className="tg-brand-sub">Live tours</span>
-        </a>
-        <nav className="tg-nav" aria-label="RCAAS">
-          <a className="tg-nav-link" href={`${SITE_URL}/work`}>Our work</a>
-          <a className="tg-nav-link" href={`${SITE_URL}/`}>rcaas.tech</a>
-          <a className="tg-btn tg-btn-sm" href={`${SITE_URL}/contact`}>Get your place in 3D</a>
-        </nav>
-      </header>
 
       <section className="tg-hero" aria-labelledby="tg-title">
         <span className="tg-hero-scan" aria-hidden />
@@ -282,5 +273,6 @@ export default async function ToursHome({ searchParams }: { searchParams: Promis
         </div>
       </footer>
     </div>
+    </>
   );
 }

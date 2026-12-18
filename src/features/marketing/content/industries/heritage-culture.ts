@@ -60,8 +60,8 @@ export const heritageCulture: IndustryContent = {
   liveExample: {
     title: 'Explore Chilancho Stupa',
     demo: 'chilancho',
-    // the existing XGRIDS viewer (owner-confirmed demo, 2026-11-03); not hosted on RCAAS Studio
-    embedUrl: 'https://lcc-viewer.xgrids.com/pub/dbdxnc-chalincho_hd',
+    // its own RCAAS tour (2026-12-18; was the XGRIDS viewer)
+    embedUrl: 'https://tours.rcaas.tech/chilancho-stupa',
     pending: '',
     caption: 'Chilancho Stupa · documented in 3D to preserve its form, proportions and detail.',
     description: 'An interactive 3D model of Chilancho Stupa in Kirtipur, Kathmandu, created by RCAAS Technology.',

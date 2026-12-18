@@ -240,6 +240,9 @@ test('multi-select: modifier clicks build a group, shared edits and delete are o
   const group = page.getByTestId('group');
   const row = (name: string) => group.getByRole('button', { name: new RegExp(name) }).first();
   const doc = async () => JSON.parse(await page.getByTestId('group-hotspots').innerText()) as { id: string; label: string; radius: number; position: number[]; payload: Record<string, unknown> }[];
+  // the fixture seeds its three hotspots in an effect: read them once they are there (on a slow
+  // phone run the first read came back empty, and every later comparison was against nothing)
+  await expect.poll(async () => (await doc()).map(h => h.id)).toEqual(['hs_a', 'hs_b', 'hs_c']);
   const before = await doc();
 
   await row('Reception').click();

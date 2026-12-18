@@ -23,6 +23,39 @@ test('public showcase finds a space by name and keeps pending spaces non-interac
   await expect(page.getByRole('heading', { name: 'Synthetic hotel' })).toBeVisible();
 });
 
+test('the tours pages wear rcaas.tech\'s own nav, which links back to its pages (2026-12-18)', async ({ page, isMobile }) => {
+  await page.goto('/t');
+  const bar = page.locator('header.snav');
+  await expect(bar.getByRole('link', { name: 'RCAAS Technology, home' })).toHaveAttribute('href', '/');
+  if (isMobile) {
+    // the phone's Menu card, opened and shut with Escape, Live tours marked as here
+    await bar.getByRole('button', { name: /menu/i }).click();
+    const live = page.getByRole('link', { name: /Live tours/ }).last();
+    await expect(live).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(live).toBeHidden();
+  } else {
+    const main = bar.getByRole('navigation', { name: 'Main' });
+    await expect(main.getByRole('link', { name: 'Live tours' })).toHaveAttribute('aria-current', 'page');
+    // one tours host here (no NEXT_PUBLIC_TOURS_URL), so rcaas.tech's paths as they are
+    await expect(main.getByRole('link', { name: 'Platform' })).toHaveAttribute('href', '/platform/');
+    await expect(main.getByRole('link', { name: 'What we create' })).toHaveAttribute('href', '/services/');
+  }
+  // the page scrolls the window, as rcaas.tech does, so the nav folds on the way down and stays in view
+  await page.mouse.wheel(0, 1600);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(400);
+  if (!isMobile) await expect(bar).toHaveAttribute('data-collapsed', '');
+  await expect(bar).toBeInViewport();
+  // a project's page: the same nav, its own name in the row under it
+  await page.goto('/t/synthetic-hotel');
+  await expect(page.locator('header.snav').getByRole('link', { name: 'RCAAS Technology, home' })).toBeVisible();
+  await expect(page.locator('.hub-top').getByText('Synthetic hotel')).toBeVisible();
+  // and following it leaves the tours for rcaas.tech's own page
+  await page.locator('header.snav').getByRole('link', { name: 'RCAAS Technology, home' }).click();
+  await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/real places/i);
+});
+
 test('marketing showcase filters and opens and closes a keyboard-accessible preview', async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ json: [] }));
   await page.goto('/work');

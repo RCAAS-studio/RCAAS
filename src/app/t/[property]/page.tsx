@@ -8,6 +8,7 @@ import type { ProjectTheme } from '../../../@types/config.types';
 import { inkOn } from '../../../lib/brandColor';
 import { fontFamily } from '../../../lib/brandFonts';
 import { SITE_URL, brandIcons, shareMeta } from '../../../lib/shareMeta';
+import { PublicNav } from '../../../features/marketing/components/PublicNav';
 import '../../../features/tour/viewer.css';
 import './hub.css';
 
@@ -90,6 +91,9 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
   const many = hub.spaces.length > 1;
 
   return (
+    <>
+    {/* rcaas.tech's own nav (2026-12-18), outside .hub, whose rules are the page's */}
+    <PublicNav />
     <div className="hub" style={{ '--gold': accent, '--gold-ink': inkOn(accent), '--serif': fontFamily(hub.theme.font) } as React.CSSProperties}>
       <header className="hub-top">
         <span className="hub-brand">
@@ -237,6 +241,7 @@ export default async function HubPage({ params }: { params: Promise<{ property: 
       {/* the enquiry form, working with no 3D on the page at all */}
       <EnquiryPanel sceneId="hub" sceneName={`${name} (project page)`} propertyId={hub.id} label={`Ask ${name}`} whatsapp={hub.whatsapp} enquiries={hub.enquiries} />
     </div>
+    </>
   );
 }
 

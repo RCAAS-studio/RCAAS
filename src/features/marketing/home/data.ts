@@ -30,7 +30,7 @@ export const INDUSTRY_IMAGES: Record<string, { src: string; tall?: boolean }> = 
   'nonprofit-international-development': { src: IMG['home/industry-nonprofit-international-development'] },
 };
 
-export const CHILANCHO_VIEWER = CASE_STUDY_CONTENT.find((study) => study.embedDemo === 'chilancho')?.embedUrl;
+export const CHILANCHO_TOUR = CASE_STUDY_CONTENT.find((study) => study.embedDemo === 'chilancho')?.embedUrl ?? undefined;
 
 export const WHY_POINTS: { title: string; desc: string; icon: LucideIcon }[] = [
   {

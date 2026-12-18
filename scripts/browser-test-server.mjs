@@ -38,7 +38,11 @@ const projects = [
   { id: 'synthetic-pending', title: 'Synthetic pending', cover: null, formats: { lcc2: 1 }, spaces: [{ id: 'hall', title: 'Future hall', format: 'lcc2', pending: true }] },
 ];
 const api = createServer((req, res) => {
+  // one project's page (/t/synthetic-hotel): its theme, then its published spaces
+  const hub = { id: 'synthetic-hotel', address: 'synthetic-hotel', title: 'Synthetic hotel', theme: { brand: 'Synthetic hotel' }, features: { enquiries: false }, cover: null };
   const data = req.url === '/api/gallery/projects' ? projects
+    : req.url === '/api/properties/synthetic-hotel/theme' ? hub
+    : req.url === '/api/gallery?property=synthetic-hotel' ? [{ id: 'lobby', title: 'Lobby', format: 'lcc2', pending: false, propertyId: 'synthetic-hotel', thumb: null }]
     : req.url === '/api/sites' ? [{ id: synthetic.project.id }]
       : req.url === `/api/sites/${synthetic.project.id}` ? publicSite : null;
   res.writeHead(data ? 200 : 404, { 'Content-Type': 'application/json' });
