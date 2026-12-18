@@ -25,6 +25,10 @@ import { DATA_DIR } from '../src/dataDir.js';
 import * as storage from '../src/storage.js';
 import { listProperties, getProperty, deleteProperty, deleteScene, setPropertyFeatures } from '../src/store.js';
 import { removeSite } from '../src/routes/sites.js';
+import { DOCUMENT_STORE } from '../src/docStore.js';
+
+// It reads and deletes DATA_DIR's files directly; in PostgreSQL mode those are a stale copy.
+if (DOCUMENT_STORE !== 'files') { console.error('projects:keep works on the file store only (DOCUMENT_STORE=files). Nothing was changed.'); process.exit(1); }
 
 const args = process.argv.slice(2);
 const keep = args.find((a) => !a.startsWith('--'));

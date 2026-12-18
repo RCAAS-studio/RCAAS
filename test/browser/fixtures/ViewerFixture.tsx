@@ -10,6 +10,7 @@ import { walkerCfg } from '@/features/scene/walkerConfig';
 import { setVisitorMode } from '@/features/scene/navMode';
 import { pointerPick, letGoAfterPick } from '@/features/scene/cameraInput';
 import { RenderPacer, GlLostNotice, pacing } from '@/features/scene/renderLoop';
+import { capsuleBoxPush } from '@/features/scene/collision';
 import type { Viewpoint } from '@/@types/viewpoint.types';
 import '@/features/tour/viewer.css';
 
@@ -25,12 +26,17 @@ import '@/features/tour/viewer.css';
 type Fx = Record<string, unknown>;
 const fx = (): Fx => ((window as unknown as { __fx?: Fx }).__fx ??= {});
 
-const world = { ready: true, slabs: [0] };
+type XYZ = { x: number; y: number; z: number };
+/** A tilted walking surface (2026-12-18, walk physics tests): n·p + d = 0 with n a unit
+ *  normal, over x and z ranges; the capsule is pushed out along n when closer than its radius. */
+interface Plane { n: [number, number, number]; d: number; x: [number, number]; z: [number, number] }
+const world = { ready: true, slabs: [0], planes: [] as Plane[], boxes: [] as { position: number[]; size: number[]; yaw: number }[] };
 const floor = {
   hasCollision: () => true,
   getBounds: () => ({ min: { x: -20, y: 0, z: -20 }, max: { x: 20, y: Math.max(3, ...world.slabs), z: 20 } }),
-  // a capsule wholly above a slab is pushed up onto it, otherwise down
-  intersectsCapsule: ({ start, end, radius }: { start: { y: number }; end: { y: number }; radius: number }) => {
+  // a capsule wholly above a slab is pushed up onto it, otherwise down; planes and boxes
+  // (collision.ts capsuleBoxPush, the studio's collision boxes) add their own pushes
+  intersectsCapsule: ({ start, end, radius }: { start: XYZ; end: XYZ; radius: number }) => {
     if (!world.ready) return { hit: false };
     const a = Math.min(start.y, end.y), b = Math.max(start.y, end.y);
     let dy = 0;
@@ -39,7 +45,20 @@ const floor = {
       const push = a > h ? h - (a - radius) + 1e-6 : h - (b + radius) - 1e-6;
       if (Math.abs(push) > Math.abs(dy)) dy = push;
     }
-    return dy ? { hit: true, delta: { x: 0, y: dy, z: 0 } } : { hit: false };
+    const sum = { x: 0, y: dy, z: 0 };
+    for (const p of world.planes) {
+      if (start.x < p.x[0] || start.x > p.x[1] || start.z < p.z[0] || start.z > p.z[1]) continue;
+      const f = (q: XYZ) => p.n[0] * q.x + p.n[1] * q.y + p.n[2] * q.z + p.d;
+      const dist = Math.min(f(start), f(end));
+      if (dist >= radius || dist < -radius) continue;
+      const k = radius - dist + 1e-6;
+      sum.x += p.n[0] * k; sum.y += p.n[1] * k; sum.z += p.n[2] * k;
+    }
+    for (const box of world.boxes) {
+      const d = capsuleBoxPush({ start, end, radius }, box);
+      if (d) { sum.x += d.x; sum.y += d.y; sum.z += d.z; }
+    }
+    return sum.x || sum.y || sum.z ? { hit: true, delta: sum } : { hit: false };
   },
 };
 
@@ -79,6 +98,8 @@ function Rig({ setFlying, flying }: { setFlying: (on: boolean) => void; flying: 
       pos: () => camera.position.toArray(),
       quat: () => camera.quaternion.toArray(),
       setPos: (x: number, y: number, z: number) => walkerRef.current?.reset([x, y, z], 0),
+      setPose: (x: number, y: number, z: number, yaw: number) => walkerRef.current?.reset([x, y, z], yaw),
+      grounded: () => walkerRef.current?.grounded() ?? false,
       // straight up into the air, without reset()'s floor snap
       lift: (y: number) => { camera.position.y = y; },
       phase: () => phase.current,

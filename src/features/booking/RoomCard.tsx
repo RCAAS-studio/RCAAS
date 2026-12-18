@@ -86,7 +86,7 @@ export function RoomCard({ project, stays, venue, initialRoom = '', preview = fa
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chosen || problem || preview) return;
+    if (sending || !chosen || problem || preview) return;
     if (!form.name.trim() || !form.phone.trim()) return setError(t('Add your name and phone, so we can confirm.'));
     const badContact = contactProblem(form);
     if (badContact) return setError(t(badContact));

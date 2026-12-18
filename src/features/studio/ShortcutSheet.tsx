@@ -16,8 +16,8 @@ const KEYS: [group: string, rows: [keys: string, what: string][]][] = [
   ]],
   ['Adding', [
     ['H', 'A hotspot where the centre dot is'],
-    ['B', 'Drop a waypoint at the camera'],
-    ['V', 'Save the dropped waypoints as a camera track'],
+    ['B', 'Drop a keyframe at the camera'],
+    ['V', 'Save the dropped keyframes as a camera track'],
   ]],
   ['Measuring', [
     ['M', 'Measure: click two points for a line, again for more'],
@@ -33,8 +33,15 @@ const KEYS: [group: string, rows: [keys: string, what: string][]][] = [
   ]],
   ['Selecting', [
     ['Click', 'A hotspot or a collision box in the 3D view'],
-    ['Esc', 'Back to the scene'],
+    ['Ctrl / ⌘ / Shift + click', 'Add a hotspot to the selection, or take it out (view or list)'],
+    ['Esc', 'Back to the scene (clears a selection of several)'],
     ['F2', 'Rename the space in focus in the list'],
+  ]],
+  ['Camera track timeline (a track selected)', [
+    ['Space', 'Play or pause from the playhead'],
+    ['← → / Home End', 'The previous / next / first / last keyframe'],
+    ['Delete', 'Delete the selected keyframe (asks first)'],
+    ['Drag the playhead', 'Look along the track'],
   ]],
   ['Model placement', [
     ['G / R / T', 'Move / turn / scale arrows'],

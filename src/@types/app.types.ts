@@ -6,7 +6,8 @@ import type { Collider } from './scene.types';
  *  the viewer's own preview path. Kept loose (return types vary by call site)
  *  since this is an internal authoring bridge, not a public API. */
 export interface EditorApi {
-  snapshot: () => string | undefined;
+  /** The view as a JPEG data URL, at most `maxWidth` px wide (640 by default: view pictures). */
+  snapshot: (maxWidth?: number) => string | undefined;
   getPose: () => { x: number; y: number; z: number; yaw: number };
   copySpawn: () => void;
   setSceneSpawn: () => void;
@@ -15,6 +16,12 @@ export interface EditorApi {
   updateViewToCurrent: (id: string) => void;
   appendWpTo: (id: string) => void;
   removeWpFrom: (id: string, i: number) => void;
+  /** A keyframe at the camera right after keyframe i (-1: first). */
+  insertWpAfter: (id: string, i: number) => void;
+  /** The timeline (2026-12-18): play the track's own path from fraction `from`, report progress, pause, scrub. */
+  previewTrack: (vp: Viewpoint, from: number, onTick: (u: number) => void, onDone: (arrived: boolean) => void) => void;
+  pauseTrack: () => void;
+  seekTrack: (vp: Viewpoint, u: number) => void;
   /** Put waypoint i where the camera is now (the rest of the path stays). */
   setWpTo: (id: string, i: number) => void;
   /** Take the camera to waypoint i, looking where it looks. */
@@ -60,6 +67,7 @@ export interface ViewerState {
   tagline: string;
   loading: boolean;
   progress: number;
+  decoding?: boolean;
   ready: boolean;
   /** The current space's model didn't load (missing files, network error). */
   failed: boolean;

@@ -27,8 +27,8 @@ export const chilanchoStupa: CaseStudyContent = {
     { label: 'Date', value: 'October 2025' },
     { label: 'Methods', value: 'Handheld SLAM laser scanning, Gaussian splatting' },
   ],
-  // the existing XGRIDS viewer (owner-confirmed demo, 2026-11-03); never labelled as hosted on RCAAS Studio
-  embedUrl: 'https://lcc-viewer.xgrids.com/pub/dbdxnc-chalincho_hd',
+  // its own RCAAS tour since it was published on tours.rcaas.tech (2026-12-18; was the XGRIDS viewer)
+  embedUrl: 'https://tours.rcaas.tech/chilancho-stupa',
   location: 'Kirtipur, Kathmandu Valley',
   date: '2025-10',
   embedDemo: 'chilancho',

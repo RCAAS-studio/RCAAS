@@ -1,8 +1,12 @@
 /* A project's own page (/t/<project>). Should feel like the hotel's site, not a 3D app: light,
  * its name large in its own face, its accent on the buttons. --gold and --serif come from the
  * project's branding. Redrawn 2026-12-17 with the tours home's craft (viewfinder corners, slow
- * photo drift, mono labels) but kept light, as hotel logos are mostly dark ink. The page is its
- * own scroll container: globals.css locks body for the 3D app. Motion stops with reduced motion. */
+ * photo drift, mono labels) but kept light, as hotel logos are mostly dark ink. Motion stops with
+ * reduced motion. Since 2026-12-18 rcaas.tech's own nav (PublicNav) sits on top and the page scrolls
+ * the window, as rcaas.tech does; the project's name and logo keep their own row under it. */
+html:has(.hub), html:has(.hub) body { height: auto; overflow: visible; }
+html:has(.hub) { scroll-behavior: smooth; }
+html:has(.hub.hub) body { background: #f6f5f1; }
 
 .hub {
   --ink: #16130f;
@@ -17,16 +21,13 @@
   --sans: var(--font-inter), system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: var(--font-ui), ui-monospace, monospace;
   --wrap: min(1200px, calc(100% - 48px));
-  position: fixed;
-  inset: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  min-height: 100dvh;
+  overflow-x: clip;
   color: var(--ink);
   background: var(--paper);
   font: 400 16px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
   color-scheme: light;
-  scroll-behavior: smooth;
 }
 .hub a { color: inherit; text-decoration: none; }
 .hub :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; border-radius: 6px; }
@@ -86,11 +87,9 @@ a.hub-card:hover .hub-arrow { translate: 4px 0; }
 }
 .hub-ghost:hover { background: rgba(255, 255, 255, 0.2); }
 
-/* ---- top bar --------------------------------------------------------- */
+/* ---- the project's own row, under rcaas.tech's nav (PublicNav) ----------- */
 .hub-top {
-  position: sticky;
-  top: 0;
-  z-index: 20;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -328,7 +327,7 @@ a.hub-card:focus-visible .hub-vf-card { opacity: 1; scale: 1; }
 @keyframes hub-sweep { 0% { top: -25%; opacity: 1; } 100% { top: 100%; opacity: 0.3; } }
 @keyframes hub-pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7); } 70% { box-shadow: 0 0 0 9px rgba(255, 255, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); } }
 @media (prefers-reduced-motion: reduce) {
-  .hub { scroll-behavior: auto; }
+  html:has(.hub) { scroll-behavior: auto; }
   .hub *,
   .hub *::before,
   .hub *::after { animation: none !important; transition: none !important; }

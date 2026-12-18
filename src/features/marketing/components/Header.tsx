@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Variants } from 'framer-motion';
 import { ArrowRight, ChevronDown, CircleHelp, Handshake, Info, Mail, Newspaper, Plus, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -76,14 +76,19 @@ interface HeaderProps {
   currentPath: RoutePath;
   onNavigate: (path: RoutePath) => void;
   onOpenPlanner: () => void;
+  /** Where a link points (2026-12-18): the path as it is on rcaas.tech; the tours host passes
+   *  `mainHref`, so the same nav links back to rcaas.tech from tours.rcaas.tech. */
+  hrefFor?: (path: RoutePath) => string;
 }
+
+const HrefFor = createContext<(path: RoutePath) => string>((path) => path);
 
 /** A real link (crawlable, opens in a new tab), moved in-app by the App's router. */
 const NavLink: React.FC<
   { to: RoutePath; go: (p: RoutePath) => void } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>
 > = ({ to, go, onClick, children, ...rest }) => (
   <a
-    href={to}
+    href={useContext(HrefFor)(to)}
     onClick={(e) => {
       onClick?.(e);
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -96,7 +101,7 @@ const NavLink: React.FC<
   </a>
 );
 
-export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenPlanner }) => {
+export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenPlanner, hrefFor }) => {
   const navRef = useRef<HTMLElement | null>(null);
   const linksRef = useRef<HTMLElement | null>(null);
   const [drop, setDrop] = useState<DropKey | null>(null);
@@ -190,7 +195,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenP
   }, []);
 
   return (
-    <>
+    <HrefFor.Provider value={hrefFor ?? ((path) => path)}>
       <header ref={navRef} className="snav" data-menu={menu ? '' : undefined}>
         <NavLink to="/" go={go} className="snav-brand" aria-label="RCAAS Technology, home">
           <span className="snav-mark" aria-hidden="true" />
@@ -295,7 +300,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenP
           />
         )}
       </AnimatePresence>
-    </>
+    </HrefFor.Provider>
   );
 };
 

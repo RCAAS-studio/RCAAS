@@ -1,18 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
+import { freshDatabase } from './pgTestDb.js';
 
-// Explicitly opt in with a disposable database, never server/.env. Run this
-// before api.test.js, which leaves its account fixtures in the test database.
+// Explicitly opt in with a disposable server, never server/.env: it runs in a fresh database.
 test('PostgreSQL migrations, concurrent account mutations and transaction recovery', {
   skip: !process.env.API_TEST_DATABASE_URL,
   timeout: 30000
 }, async () => {
-  process.env.DATABASE_URL = process.env.API_TEST_DATABASE_URL;
+  const testDb = await freshDatabase();
+  process.env.DATABASE_URL = testDb.url;
   const { pool, migrate, tx } = await import('../src/db.js');
   const created = [];
   try {
     await Promise.all([migrate(), migrate(), migrate()]);
-    assert.equal((await pool.query('select count(*)::int as count from app.schema_migrations')).rows[0].count, 1);
+    const files = readdirSync(path.join(import.meta.dirname, '..', 'db')).filter((f) => f.endsWith('.sql'));
+    assert.equal((await pool.query('select count(*)::int as count from app.schema_migrations')).rows[0].count, files.length, 'each migration once, run three times at once');
     assert.equal((await pool.query('select count(*)::int as count from app.users')).rows[0].count, 0,
       'Refusing to run account regression tests against a nonempty database; use a disposable database.');
 
@@ -58,6 +62,7 @@ test('PostgreSQL migrations, concurrent account mutations and transaction recove
       if (created.length) await pool.query('delete from app.users where id = any($1::uuid[])', [created]);
     } finally {
       await pool.end();
+      await testDb.drop();
     }
   }
 });

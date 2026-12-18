@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { RoutePath, CaseStudy } from '../types';
 import { CASE_STUDIES, SITE_METADATA } from '../data/siteData';
@@ -8,6 +8,7 @@ import { SplatEmbed } from '../components/SplatEmbed';
 import { SpotlightCard } from '../components/SpotlightCard';
 import { pageShellClass } from '../components/ui';
 import { srcSetFor } from '../data/images';
+import { withBase } from '../../../lib/basePath';
 
 interface WorkPageProps {
   currentPath: RoutePath;
@@ -18,26 +19,38 @@ interface WorkPageProps {
 export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) => {
   const [filterTag, setFilterTag] = useState<string>('All');
   const [activeModalProject, setActiveModalProject] = useState<CaseStudy | null>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
 
   // Check if viewing a specific case study page
   const currentProject = CASE_STUDIES.find((c) => currentPath.includes(c.slug)) || null;
 
   // Handle ESC key to close 3D modal
   useEffect(() => {
+    if (!activeModalProject) return;
+    const previousFocus = trigger.current;
+    const previousOverflow = document.body.style.overflow;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveModalProject(null);
       }
+      if (e.key !== 'Tab') return;
+      const controls = [...(dialog.current?.querySelectorAll<HTMLElement>('button, a[href], input, select, iframe, [tabindex]') ?? [])].filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (!first) return;
+      if (!dialog.current?.contains(document.activeElement) || (!e.shiftKey && document.activeElement === last)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
     };
-    if (activeModalProject) {
-      window.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
-    }
+    window.addEventListener('keydown', handleKeyDown);
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    dialog.current?.querySelector<HTMLButtonElement>('[aria-label="Close modal"]')?.focus();
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'unset';
+      document.body.style.overflow = previousOverflow;
+      document.documentElement.style.overflow = previousHtmlOverflow;
+      if (previousFocus?.isConnected) previousFocus.focus();
     };
   }, [activeModalProject]);
 
@@ -48,6 +61,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
   }
 
   const handleOpen3DModal = (project: CaseStudy) => {
+    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setActiveModalProject(project);
     // Fire analytical event if telemetry is present
     if (typeof window !== 'undefined' && (window as unknown as { gtag?: (event: string, action: string, params: unknown) => void }).gtag) {
@@ -64,7 +78,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
 
   return (
     <div className={pageShellClass}>
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8" inert={!!activeModalProject}>
         
         {/* Breadcrumb Navigation */}
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-mono text-zinc-500 mb-8 sm:mb-12">
@@ -108,7 +122,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
                 Step inside our work
               </h1>
               <p className="mt-4 text-base sm:text-xl text-muted leading-relaxed">
-                Every project here started with a real place and a clear goal. Open any of them, move around, and see what your audience would see.
+                Every project here started with a real place and a clear goal. Read the stories behind them and open an interactive preview or live tour where available.
               </p>
 
               {/* Filter Chips: All · Heritage · Education · Hospitality */}
@@ -117,7 +131,8 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
                   <button
                     key={tag}
                     onClick={() => setFilterTag(tag)}
-                    className={`px-3 py-1.5 text-xs font-mono rounded transition-all cursor-pointer ${
+                    aria-pressed={filterTag === tag}
+                    className={`px-3 py-2.5 text-xs font-mono rounded transition-all cursor-pointer ${
                       filterTag === tag
                         ? 'bg-accent text-white font-medium shadow-xs'
                         : 'bg-zinc-100 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200'
@@ -127,6 +142,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
                   </button>
                 ))}
               </div>
+              <p className="mt-3 text-xs text-muted" role="status">{filteredProjects.length} {filteredProjects.length === 1 ? 'project' : 'projects'}</p>
             </motion.div>
 
             {/* 2. EXPERIENCE SHOWCASE (#showcase) */}
@@ -165,7 +181,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
                           {project.tag}
                         </span>
                         <span className="px-2 py-0.5 rounded bg-accent/90 text-white text-[10px] uppercase font-semibold">
-                          Explorable 3D
+                          Interactive preview
                         </span>
                       </div>
 
@@ -178,7 +194,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
                           {project.clientGoal}
                         </p>
                         
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                           <button
                             onClick={() => handleOpen3DModal(project)}
                             className="loro-btn-primary px-4 py-2 text-xs uppercase tracking-wider font-semibold cursor-pointer inline-flex items-center gap-1.5"
@@ -186,12 +202,12 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
                             <span>Explore in 3D</span>
                             <span>&rarr;</span>
                           </button>
-                          <button
-                            onClick={() => onNavigate(`/work/${project.slug}/` as RoutePath)}
-                            className="px-3 py-2 text-xs uppercase tracking-wider font-mono text-zinc-300 hover:text-white bg-white/30 hover:bg-white/30 rounded transition-colors cursor-pointer"
+                          <a
+                            href={withBase(`/work/${project.slug}/`)}
+                            className="px-3 py-2 text-xs uppercase tracking-wider font-mono text-white bg-black/60 hover:bg-black/80 rounded transition-colors cursor-pointer"
                           >
                             Case story
-                          </button>
+                          </a>
                         </div>
                       </div>
                     </div>
@@ -221,8 +237,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
                 {filteredProjects.map((project) => (
                   <SpotlightCard
                     key={`story-${project.id}`}
-                    onClick={() => onNavigate(`/work/${project.slug}/` as RoutePath)}
-                    className="cursor-pointer p-7 flex flex-col justify-between group hover:border-zinc-400 transition-colors"
+                    className="p-7 flex flex-col justify-between group hover:border-zinc-400 transition-colors"
                   >
                     <div>
                       {/* Tag & Location */}
@@ -251,9 +266,9 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
 
                     {/* Link */}
                     <div className="mt-6 pt-4 border-t border-zinc-200/80 flex items-center justify-between text-xs font-medium text-zinc-700">
-                      <span className="text-accent font-semibold group-hover:underline">
+                      <a href={withBase(`/work/${project.slug}/`)} className="text-accent font-semibold hover:underline after:absolute after:inset-0">
                         Read the story →
-                      </span>
+                      </a>
                       <span className="text-zinc-500 group-hover:translate-x-0.5 transition-transform">
                         &rarr;
                       </span>
@@ -331,15 +346,17 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
             onClick={() => setActiveModalProject(null)}
           >
             <motion.div
+              ref={dialog}
+              role="dialog" aria-modal="true" aria-label={activeModalProject.title}
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="relative w-full max-w-5xl max-h-[90dvh] bg-zinc-950 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl flex flex-col"
+              className="relative w-full max-w-5xl max-h-[90dvh] bg-zinc-950 rounded-2xl overflow-y-auto border border-zinc-800 shadow-2xl flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Modal Header */}
-              <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/90 text-white">
+              <div className="sticky top-0 z-30 shrink-0 px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-3 bg-zinc-900 text-white">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
                   <span className="font-bold text-sm sm:text-base font-display">{activeModalProject.title}</span>
@@ -350,7 +367,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
                   <button
                     onClick={() => setActiveModalProject(null)}
                     aria-label="Close modal"
-                    className="px-2.5 py-1 text-xs font-mono rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors cursor-pointer"
+                    className="shrink-0 px-2.5 py-2 text-xs font-mono rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors cursor-pointer"
                   >
                     ✕ Close
                   </button>
@@ -358,7 +375,7 @@ export const WorkPage: React.FC<WorkPageProps> = ({ currentPath, onNavigate }) =
               </div>
 
               {/* 3D Canvas Embed */}
-              <div className="relative flex-1 min-h-[420px] sm:min-h-[520px] bg-black">
+              <div className="relative shrink-0 h-[min(58dvh,520px)] min-h-[300px] bg-black">
                 <SplatEmbed initialDemo={activeModalProject.embedDemoId} autoStart={true} />
               </div>
 

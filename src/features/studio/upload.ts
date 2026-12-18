@@ -11,7 +11,7 @@
  * uploaded as one file and extracted server-side on finalize
  * (server/src/routes/assets.js), so the client never needs to look inside it.
  */
-import { ApiError, createAsset, initAssetFile, uploadAssetChunk, finalizeAsset, finalizeAudio, finalizeVideo360, finalizeImage360, type FinishOptions } from '../../lib/api';
+import { ApiError, createAsset, initAssetFile, uploadAssetChunk, finalizeAsset, finalizeAudio, finalizeVideo360, finalizeImage360, getUploadStatus, type FinishOptions } from '../../lib/api';
 import type { StagedFile, UploadProgress, UploadResult } from '../../@types/upload.types';
 import type { ConvertedModel, UpChoice } from './modelConvert';
 import { studioProperty } from '../scene/scenes';
@@ -19,18 +19,23 @@ import { studioProperty } from '../scene/scenes';
 /** The model converted in a Web Worker (modelConvert.worker.ts), so the tab
  *  keeps responding through a big FBX; on the main thread, as before, if the
  *  worker can't start or meets something workers lack. */
-async function convertOffThread(files: StagedFile[], up: UpChoice | undefined, onStage: (s: string) => void): Promise<ConvertedModel> {
+async function convertOffThread(files: StagedFile[], up: UpChoice | undefined, onStage: (s: string) => void, signal?: AbortSignal): Promise<ConvertedModel> {
+  signal?.throwIfAborted();
   try {
     return await new Promise<ConvertedModel>((resolve, reject) => {
       const worker = new Worker(new URL('./modelConvert.worker.ts', import.meta.url), { type: 'module' });
+      const cleanup = () => { signal?.removeEventListener('abort', abort); worker.terminate(); };
+      const abort = () => { cleanup(); reject(signal?.reason); };
+      signal?.addEventListener('abort', abort, { once: true });
       worker.onmessage = ({ data }) => {
         if (data.stage !== undefined) return onStage(data.stage);
-        worker.terminate();
+        cleanup();
         if (data.done) resolve(data.done);
         else reject(Object.assign(new Error(data.error), { retry: data.retry }));
       };
-      worker.onerror = (e) => { worker.terminate(); reject(Object.assign(new Error(e.message || 'The model worker stopped.'), { retry: true })); };
-      worker.postMessage({ files, up });
+      worker.onerror = (e) => { cleanup(); reject(Object.assign(new Error(e.message || 'The model worker stopped.'), { retry: true })); };
+      try { worker.postMessage({ files, up }); }
+      catch (error) { cleanup(); reject(error); }
     });
   } catch (err) {
     if (!(err as { retry?: boolean }).retry) throw err;
@@ -136,10 +141,11 @@ export function validateExport(files: StagedFile[]): string | null {
 async function uploadOneFile(
   assetId: string,
   staged: StagedFile,
-  onBytes: (sentSoFar: number) => void
+  onBytes: (sentSoFar: number) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   const { relPath, file } = staged;
-  const initial = await initAssetFile(assetId, relPath);
+  const initial = await initAssetFile(assetId, relPath, signal);
   let offset = initial?.bytesReceived ?? 0;
   if (!initial || !Number.isSafeInteger(offset) || offset < 0 || offset > file.size) {
     throw new Error('The server could not confirm upload progress. Try the upload again.');
@@ -151,7 +157,7 @@ async function uploadOneFile(
     const end = Math.min(offset + CHUNK_BYTES, file.size);
     const chunk = file.slice(offset, end);
      
-    const result = await uploadAssetChunk(assetId, relPath, offset, chunk);
+    const result = await uploadAssetChunk(assetId, relPath, offset, chunk, signal);
     if (result.bytesReceived > file.size) throw new Error('The staged file is larger than the selected file. Start a new upload.');
 
     if (result.ok) {
@@ -179,7 +185,7 @@ async function uploadOneFile(
 export async function uploadVariant(
   files: StagedFile[],
   onProgress: (p: UploadProgress) => void,
-  { up = 'auto', onStage = () => {}, project, hold = false }: { up?: UpChoice; onStage?: (stage: string) => void; project?: string | null; hold?: boolean } = {}
+  { up = 'auto', onStage = () => {}, project, hold = false, signal }: { up?: UpChoice; onStage?: (stage: string) => void; project?: string | null; hold?: boolean; signal?: AbortSignal } = {}
 ): Promise<UploadResult> {
   const { keep, skipped } = leaveOut(files);
   files = keep;
@@ -190,9 +196,9 @@ export async function uploadVariant(
   // A 3D model (no LCC index, not a zip): convert it here, upload one .glb.
   const isZip = files.length === 1 && files[0].relPath.toLowerCase().endsWith('.zip');
   if (!isZip && !files.some((f) => f.relPath.toLowerCase().endsWith('.lcc2'))) {
-    const c = await convertOffThread(files, up, onStage);
+    const c = await convertOffThread(files, up, onStage, signal);
     onStage('');
-    const result = await sendFiles([{ relPath: c.file.name, file: c.file }], onProgress, finalizeAsset, { project, hold });
+    const result = await sendFiles([{ relPath: c.file.name, file: c.file }], onProgress, finalizeAsset, { project, hold, signal });
     return {
       ...result,
       converted: {
@@ -203,7 +209,7 @@ export async function uploadVariant(
   }
 
   try {
-    const result = await sendFiles(files, onProgress, finalizeAsset, { project, hold });
+    const result = await sendFiles(files, onProgress, finalizeAsset, { project, hold, signal });
     return { ...result, skipped: [...skipped, ...(result.skipped ?? [])] };
   } catch (e) {
     if (said && e instanceof Error) e.message += said; // a file the scan needed may be one of them
@@ -268,21 +274,31 @@ export function rememberUpload(print: string | null, assetId: string | null) {
 export const rememberedUpload = (print: string | null) => (print && typeof resumeList()[print] === 'string' ? resumeList()[print] : null);
 
 /** The remembered upload if the server still has it for this account, else a new one. */
-async function startOrResume(files: StagedFile[], project: string | null): Promise<{ assetId: string; print: string | null }> {
+async function startOrResume(files: StagedFile[], project: string | null, signal?: AbortSignal): Promise<{ assetId: string; print: string | null; finalizeOnly?: boolean }> {
   // the same files for another project are another upload (another bucket folder)
   const own = await uploadFingerprint(files);
+  signal?.throwIfAborted();
   const print = own && project ? `${project}:${own}` : own;
   const known = rememberedUpload(print);
   if (known) {
     try {
-      await initAssetFile(known, files[0].relPath);
+      await initAssetFile(known, files[0].relPath, signal);
       return { assetId: known, print };
     } catch (e) {
       // gone, finished, or someone else's: start a new one
       if (!(e instanceof ApiError) || ![403, 404, 409].includes(e.status)) throw e;
+      if (e.status !== 403) {
+        const status = await getUploadStatus(known, signal).catch((error) => {
+          if (error instanceof ApiError && [403, 404].includes(error.status)) return null;
+          throw error;
+        });
+        if (status?.status === 'processing' || status?.status === 'ready') return { assetId: known, print, finalizeOnly: true };
+        if (status?.status === 'failed' && (status.code ?? 0) >= 500) return { assetId: known, print };
+      }
       rememberUpload(print, null);
     }
   }
+  // Keep the new ID if the user pauses while the start request is in flight.
   const created = await createAsset(files.map(({ relPath, file }) => ({ relPath, bytes: file.size })), project);
   if (!created?.assetId) throw new Error('Could not start the upload: the server is unreachable.');
   rememberUpload(print, created.assetId);
@@ -299,9 +315,10 @@ async function sendFiles<T>(
   files: StagedFile[],
   onProgress: (p: UploadProgress) => void,
   finalize: (assetId: string, opts: FinishOptions) => Promise<T | null>,
-  { project, hold = false }: { project?: string | null; hold?: boolean } = {}
+  { project, hold = false, signal }: { project?: string | null; hold?: boolean; signal?: AbortSignal } = {}
 ): Promise<T> {
-  const { assetId, print } = await startOrResume(files, hold ? null : project ?? studioProperty());
+  const { assetId, print, finalizeOnly } = await startOrResume(files, hold ? null : project ?? studioProperty(), signal);
+  signal?.throwIfAborted();
 
   const bytesTotal = files.reduce((sum, f) => sum + f.file.size, 0);
   const sentPerFile = new Map<string, number>();
@@ -311,13 +328,13 @@ async function sendFiles<T>(
     onProgress({ bytesSent, bytesTotal });
   };
 
-  for (const staged of files) {
+  for (const staged of finalizeOnly ? [] : files) {
      
-    await uploadOneFile(assetId, staged, (sent) => { sentPerFile.set(staged.relPath, sent); report(); });
+    await uploadOneFile(assetId, staged, (sent) => { sentPerFile.set(staged.relPath, sent); report(); }, signal);
   }
 
   let result: T | null;
-  try { result = await finalize(assetId, { hold, onProcessing: () => onProgress({ bytesSent: bytesTotal, bytesTotal, phase: 'processing' }) }); }
+  try { result = await finalize(assetId, { hold, signal, onProcessing: () => onProgress({ bytesSent: bytesTotal, bytesTotal, phase: 'processing' }) }); }
   catch (e) {
     // a refused package is gone from the server; anything else can be retried by picking the same files
     if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 409) rememberUpload(print, null);
@@ -394,11 +411,11 @@ export async function checkVideo360(file: File): Promise<string | null> {
 }
 
 /** Upload one 360 video, 8 MB at a time (resumes like any upload), as a space's model. */
-export async function uploadVideo360(file: File, onProgress: (p: UploadProgress) => void, project?: string | null, hold = false): Promise<UploadResult> {
+export async function uploadVideo360(file: File, onProgress: (p: UploadProgress) => void, project?: string | null, hold = false, signal?: AbortSignal): Promise<UploadResult> {
   const invalid = await checkVideo360(file);
   if (invalid) throw new Error(invalid);
   const relPath = file.name.replace(/[^A-Za-z0-9._-]+/g, '-');
-  return sendFiles([{ relPath, file }], onProgress, finalizeVideo360, { project, hold });
+  return sendFiles([{ relPath, file }], onProgress, finalizeVideo360, { project, hold, signal });
 }
 
 /* ------------------------------------------------------------------ */
@@ -428,9 +445,12 @@ export async function checkImage360(file: File): Promise<string | null> {
 }
 
 /** Upload one 360 photo (resumes like any upload) as a space's picture. */
-export async function uploadImage360(file: File, onProgress: (p: UploadProgress) => void, project?: string | null): Promise<UploadResult> {
+export async function uploadImage360(
+  file: File, onProgress: (p: UploadProgress) => void,
+  { project, hold, signal }: { project?: string | null; hold?: boolean; signal?: AbortSignal } = {}
+): Promise<UploadResult> {
   const invalid = await checkImage360(file);
   if (invalid) throw new Error(invalid);
   const relPath = file.name.replace(/[^A-Za-z0-9._-]+/g, '-');
-  return sendFiles([{ relPath, file }], onProgress, finalizeImage360, { project });
+  return sendFiles([{ relPath, file }], onProgress, finalizeImage360, { project, hold, signal });
 }
